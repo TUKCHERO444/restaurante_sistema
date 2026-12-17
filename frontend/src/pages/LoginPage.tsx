@@ -26,8 +26,8 @@ export function LoginPage() {
     setCargando(true);
 
     try {
-      await login(correo, contrasena);
-      navigate('/admin');
+      const usuario = await login(correo, contrasena);
+      navigate(usuario.rol === 'cocina' ? '/admin/cocina' : '/admin');
     } catch (err) {
       const apiError = err as ApiError;
       setError(apiError.message || 'Error al iniciar sesión.');

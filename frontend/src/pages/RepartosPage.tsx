@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import type { Reparto } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function RepartosPage() {
   const queryClient = useQueryClient();
@@ -28,8 +29,8 @@ export function RepartosPage() {
       toast.success('Reparto eliminado exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: reparto entregado');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: reparto entregado'));
       setDeleteTarget(null);
     },
   });

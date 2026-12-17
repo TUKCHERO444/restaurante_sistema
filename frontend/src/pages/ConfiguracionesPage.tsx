@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InputField, TextareaField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import type { Configuracion } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function ConfiguracionesPage() {
   const queryClient = useQueryClient();
@@ -31,8 +32,8 @@ export function ConfiguracionesPage() {
       toast.success('Configuración creada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear configuración');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear configuración'));
     },
   });
 
@@ -43,8 +44,8 @@ export function ConfiguracionesPage() {
       toast.success('Configuración actualizada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar configuración');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar configuración'));
     },
   });
 
@@ -55,8 +56,8 @@ export function ConfiguracionesPage() {
       toast.success('Configuración eliminada exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al eliminar configuración');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al eliminar configuración'));
       setDeleteTarget(null);
     },
   });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authService } from '../services/auth.service';
+import { disconnectEcho } from '../lib/echo';
 import type { Usuario } from '../types/auth';
 
 const TOKEN_KEY = 'restaurante-token';
@@ -25,13 +26,12 @@ export function removeToken(): void {
  */
 export function useAuth() {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(() => Boolean(getToken()));
 
   // Verificar sesión existente al montar.
   useEffect(() => {
     const token = getToken();
     if (!token) {
-      setCargando(false);
       return;
     }
 
@@ -46,6 +46,7 @@ export function useAuth() {
     const respuesta = await authService.login({ correo, contrasena });
     setToken(respuesta.token);
     setUsuario(respuesta.usuario);
+    return respuesta.usuario;
   }, []);
 
   const logout = useCallback(async () => {
@@ -53,6 +54,7 @@ export function useAuth() {
       await authService.logout();
     } finally {
       removeToken();
+      disconnectEcho();
       setUsuario(null);
     }
   }, []);

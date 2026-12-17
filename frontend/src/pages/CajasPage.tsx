@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Eye, Lock } from 'lucide-react';
+import { AlertTriangle, Plus, Eye, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { cajasService } from '../services/cajas.service';
+import { useAuth } from '../hooks/useAuth';
 import { DataTable } from '../components/DataTable';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/button';
@@ -10,6 +11,7 @@ import { InputField, TextareaField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { StatusBadge } from '../components/StatusBadge';
 import type { Caja } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function CajasPage() {
   const queryClient = useQueryClient();
@@ -26,6 +28,19 @@ export function CajasPage() {
     queryFn: () => cajasService.getAll(),
   });
 
+  const { usuario } = useAuth();
+  const cajas = data?.data ?? [];
+
+  // Turno activo del usuario autenticado (solo puede haber uno).
+  const cajaAbierta = cajas.find(
+    (caja: Caja) => caja.estado === 'abierta' && caja.usuario_id === usuario?.id,
+  );
+
+  const abrirCierre = (caja: Caja) => {
+    setSelectedCaja(caja);
+    setCloseDialogOpen(true);
+  };
+
   const createMutation = useMutation({
     mutationFn: (data: { monto_apertura: number; notas?: string }) => cajasService.create(data),
     onSuccess: () => {
@@ -34,8 +49,8 @@ export function CajasPage() {
       setOpenDialog(false);
       setForm({ monto_apertura: '', notas: '' });
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al abrir caja');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al abrir caja'));
     },
   });
 
@@ -49,13 +64,21 @@ export function CajasPage() {
       setSelectedCaja(null);
       setCloseForm({ monto_cierre: '', notas: '' });
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al cerrar caja');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al cerrar caja'));
     },
   });
 
   const handleOpen = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (cajaAbierta) {
+      toast.info(`Ya tienes la caja #${cajaAbierta.id} abierta. Ciérrala antes de abrir otra.`);
+      setOpenDialog(false);
+      abrirCierre(cajaAbierta);
+      return;
+    }
+
     const newErrors: Record<string, string> = {};
     if (!form.monto_apertura || Number(form.monto_apertura) < 0) newErrors.monto_apertura = 'Monto obligatorio';
     setErrors(newErrors);
@@ -73,16 +96,42 @@ export function CajasPage() {
     });
   };
 
-  const cajas = data?.data ?? [];
-
   return (
     <div className="space-y-6">
       <PageHeader
         title="Cajas"
         description="Apertura y cierre de turnos de caja"
         breadcrumbs={[{ label: 'Inicio', href: '/' }, { label: 'Cajas' }]}
-        actions={<Button onClick={() => setOpenDialog(true)}><Plus className="mr-2 h-4 w-4" />Abrir caja</Button>}
+        actions={
+          cajaAbierta ? (
+            <Button variant="outline" onClick={() => abrirCierre(cajaAbierta)}>
+              <Lock className="mr-2 h-4 w-4" />
+              Cerrar caja #{cajaAbierta.id}
+            </Button>
+          ) : (
+            <Button onClick={() => setOpenDialog(true)}>
+              <Plus className="mr-2 h-4 w-4" />
+              Abrir caja
+            </Button>
+          )
+        }
       />
+
+      {cajaAbierta && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3">
+          <div className="flex items-start gap-2 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+            <p>
+              Tienes la caja <span className="font-semibold">#{cajaAbierta.id}</span> abierta desde{' '}
+              {new Date(cajaAbierta.apertura_en).toLocaleString()}. Debes cerrarla antes de
+              abrir un nuevo turno.
+            </p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => abrirCierre(cajaAbierta)}>
+            Cerrar caja
+          </Button>
+        </div>
+      )}
 
       <DataTable
         data={cajas}
@@ -123,7 +172,7 @@ export function CajasPage() {
                   <Eye className="h-4 w-4" />
                 </Button>
                 {caja.estado === 'abierta' && (
-                  <Button variant="ghost" size="icon" onClick={() => { setSelectedCaja(caja); setCloseDialogOpen(true); }}>
+                  <Button variant="ghost" size="icon" onClick={() => abrirCierre(caja)}>
                     <Lock className="h-4 w-4" />
                   </Button>
                 )}

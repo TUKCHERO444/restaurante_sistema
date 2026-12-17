@@ -21,4 +21,9 @@ class Categoria extends ModeloBase
     {
         return $this->hasMany(Producto::class, 'categoria_id');
     }
+
+    public function platos()
+    {
+        return $this->hasMany(Plato::class, 'categoria_id');
+    }
 }

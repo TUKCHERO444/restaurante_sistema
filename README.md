@@ -52,8 +52,13 @@ movimientos_inventario, repartidores, repartos, configuraciones,
 series_documentos, notas_credito, resumenes_diarios, ia_consultas`
 
 - Modelos Eloquent en `backend/app/Models/` con relaciones y casts.
-- Controladores base `Api\V1` (CRUD) en `backend/app/Http/Controllers/Api/V1/`,
-  expuestos como `Route::apiResources` bajo `/api/v1` (92 rutas).
+- Controladores `Api\V1` en `backend/app/Http/Controllers/Api/V1/`, expuestos
+  como `Route::apiResources` bajo `/api/v1`. Los módulos con reglas de negocio
+  (cajas, gastos, inventario, pedidos, notas de crédito y resúmenes) derivan
+  del servidor los campos que no debe enviar el cliente: ver
+  `backend/docs/CONTRATO_API_FRONTEND.md`.
+- Optimizaciones del POS (actualización optimista, payloads y OPcache): ver
+  `backend/docs/RENDIMIENTO_POS.md`.
 - Seed de talonarios (`B001/F001/BC01/FC01`) con `php artisan db:seed`.
 - Las tablas internas del framework (`cache`, `jobs`, `sessions`, …)
   se mantienen intactas.
@@ -131,6 +136,10 @@ Variable de entorno (ver `.env.example`):
 
 ```ini
 VITE_API_URL=http://localhost:8000/api/v1
+VITE_REVERB_APP_KEY=<mismo valor que REVERB_APP_KEY del backend>
+VITE_REVERB_HOST=localhost
+VITE_REVERB_PORT=8080
+VITE_REVERB_SCHEME=http
 ```
 
 > Nunca pongas credenciales, secretos ni claves privadas en variables
@@ -151,13 +160,14 @@ npm run dev
 ```
 
 
-Servicios opcionales (ya configurados, sin lógica de negocio todavía):
+Tiempo real (KDS/POS). Sin estos procesos la aplicación sigue funcionando con
+polling de respaldo cada 5 s:
 
 ```bash
 cd backend
 php artisan reverb:start        # WebSockets en :8080 (Reverb)
-php artisan queue:work          # Colas (conexión database)
-php artisan schedule:work       # Scheduler en desarrollo
+php artisan queue:work          # Difunde los eventos de broadcasting
+php artisan schedule:work       # Scheduler en desarrollo (opcional)
 ```
 
 ## Verificación
@@ -192,9 +202,12 @@ npm run lint
   listo para cuando exista el login (sin implementar).
 - **CORS**: solo `http://localhost:5173` (env `CORS_ALLOWED_ORIGINS`),
   con credenciales habilitadas para Sanctum.
-- **Reverb/Broadcasting**: instalados (`laravel/reverb`,
-  `routes/channels.php`, `config/reverb.php`). Sin eventos funcionales.
-- **Colas**: `QUEUE_CONNECTION=database`, tabla `jobs` migrada.
-  Sin trabajos de negocio.
+- **Reverb/Broadcasting**: eventos `LineaPedidoActualizada` y
+  `PedidoActualizado` en canales privados `cocina`, `pos` y `pedido.{id}`.
+  El SPA autoriza canales vía `POST /api/v1/broadcasting/auth` con token
+  Bearer. Si Reverb no está disponible, las pantallas siguen con polling.
+- **Colas**: `QUEUE_CONNECTION=database`. `php artisan queue:work` difunde los
+  eventos de broadcasting; sin él la API responde igual y el polling cubre la
+  actualización.
 - **Scheduler**: `routes/console.php` preparado con ejemplo comentado.
   Sin tareas de negocio.

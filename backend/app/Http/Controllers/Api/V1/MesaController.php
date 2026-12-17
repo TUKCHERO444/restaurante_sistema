@@ -3,9 +3,13 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\UnirMesasRequest;
 use App\Models\Mesa;
+use App\Services\Salon\UnionMesasService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /** CRUD base de mesas (incluye posición en el plano). */
 class MesaController extends Controller
@@ -16,7 +20,13 @@ class MesaController extends Controller
         // salón) solicitar todos los registros mediante ?per_page=.
         $porPagina = max(1, min($request->integer('per_page', 15), 500));
 
-        return response()->json(Mesa::with('area')->paginate($porPagina));
+        return response()->json(
+            Mesa::with([
+                'area',
+                'principal:id,nombre',
+                'unidas:id,nombre,mesa_principal_id,estado',
+            ])->paginate($porPagina)
+        );
     }
 
     public function store(Request $request): JsonResponse
@@ -28,22 +38,77 @@ class MesaController extends Controller
 
     public function show(Mesa $mesa): JsonResponse
     {
-        return response()->json($mesa->load(['area', 'pedidos']));
+        return response()->json($mesa->load([
+            'area',
+            'pedidos',
+            'principal:id,nombre',
+            'unidas:id,nombre,mesa_principal_id,estado',
+        ]));
     }
 
     public function update(Request $request, Mesa $mesa): JsonResponse
     {
         $datos = $request->validate($this->reglas(true));
+
+        $cambiaArea = array_key_exists('area_id', $datos)
+            && (int) $datos['area_id'] !== $mesa->area_id;
+
+        if ($cambiaArea && ($mesa->mesa_principal_id !== null || $mesa->unidas()->exists())) {
+            throw ValidationException::withMessages([
+                'area_id' => 'No puede cambiar de área una mesa que pertenece a un grupo. Separe las mesas primero.',
+            ]);
+        }
+
         $mesa->update($datos);
 
-        return response()->json($mesa);
+        return response()->json($mesa->fresh(['area', 'principal', 'unidas']));
     }
 
     public function destroy(Mesa $mesa): JsonResponse
     {
-        $mesa->delete();
+        if ($mesa->pedidos()->where('estado', 'pendiente')->exists()) {
+            throw ValidationException::withMessages([
+                'mesa' => 'No puede eliminar una mesa con un pedido pendiente.',
+            ]);
+        }
+
+        DB::transaction(function () use ($mesa): void {
+            Mesa::where('mesa_principal_id', $mesa->id)->update([
+                'mesa_principal_id' => null,
+                'unida_en' => null,
+                'unida_por_id' => null,
+                'estado' => 'libre',
+            ]);
+
+            $mesa->delete();
+        });
 
         return response()->json(null, 204);
+    }
+
+    public function unir(UnirMesasRequest $request, UnionMesasService $union): JsonResponse
+    {
+        $principal = Mesa::findOrFail($request->integer('mesa_principal_id'));
+        $usuario = $request->user();
+
+        $principal = $union->unir($principal, $request->input('mesa_ids', []), $usuario);
+
+        return response()->json([
+            'message' => 'Mesas unidas correctamente.',
+            'mesa_principal' => $principal,
+            'mesas_grupo' => $union->mesasDelGrupo($principal),
+        ]);
+    }
+
+    public function separar(Request $request, Mesa $mesa, UnionMesasService $union): JsonResponse
+    {
+        $principal = $union->separar($mesa, $request->user());
+
+        return response()->json([
+            'message' => 'Mesas separadas correctamente.',
+            'mesa_principal' => $principal,
+            'mesas_grupo' => $union->mesasDelGrupo($principal),
+        ]);
     }
 
     /**

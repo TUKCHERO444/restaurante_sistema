@@ -9,7 +9,8 @@ import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/button';
 import { InputField, SelectField, TextareaField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
-import type { MovimientoInventario } from '../types';
+import type { MovimientoInventario, Producto } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function MovimientosInventarioPage() {
   const queryClient = useQueryClient();
@@ -35,8 +36,8 @@ export function MovimientosInventarioPage() {
       toast.success('Movimiento registrado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al registrar movimiento');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al registrar movimiento'));
     },
   });
 
@@ -69,7 +70,7 @@ export function MovimientosInventarioPage() {
   };
 
   const movimientos = data?.data ?? [];
-  const productos = productosData?.data ?? [];
+  const productos = (productosData?.data ?? []) as Producto[];
 
   return (
     <div className="space-y-6">
@@ -135,7 +136,7 @@ export function MovimientosInventarioPage() {
               error={errors.producto_id}
               required
               placeholder="Seleccionar producto"
-              options={productos.map((p: any) => ({ value: String(p.id), label: p.nombre }))}
+              options={productos.map((p) => ({ value: String(p.id), label: p.nombre }))}
             />
             <SelectField
               label="Tipo"

@@ -11,6 +11,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { InputField, SelectField } from '../components/FormField';
 import type { Pedido } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function PedidosPage() {
   const queryClient = useQueryClient();
@@ -37,8 +38,8 @@ export function PedidosPage() {
       toast.success('Pedido creado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear pedido');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear pedido'));
     },
   });
 
@@ -49,8 +50,8 @@ export function PedidosPage() {
       toast.success('Pedido eliminado exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: solo pedidos pendientes');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: solo pedidos pendientes'));
       setDeleteTarget(null);
     },
   });
@@ -96,6 +97,20 @@ export function PedidosPage() {
         emptyAction={<Button onClick={openCreate}><Plus className="mr-2 h-4 w-4" />Crear pedido</Button>}
         columns={[
           { key: 'id', header: 'ID', className: 'w-16' },
+          {
+            key: 'mesa_id',
+            header: 'Mesa',
+            render: (pedido: Pedido) => {
+              if (!pedido.mesa) return <span className="text-muted-foreground">—</span>;
+
+              const nombre = [
+                pedido.mesa.nombre,
+                ...(pedido.mesa.unidas?.map((mesa) => mesa.nombre) ?? []),
+              ].join(' + ');
+
+              return <span>{nombre}</span>;
+            },
+          },
           { key: 'nombre_cliente', header: 'Cliente', sortable: true },
           {
             key: 'tipo_comprobante',
@@ -207,7 +222,7 @@ export function PedidosPage() {
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b">
-                        <th className="text-left py-2">Producto</th>
+                        <th className="text-left py-2">Plato</th>
                         <th className="text-right py-2">Cant.</th>
                         <th className="text-right py-2">Precio</th>
                         <th className="text-right py-2">Subtotal</th>
@@ -216,7 +231,7 @@ export function PedidosPage() {
                     <tbody>
                       {viewPedido.detalles.map((det) => (
                         <tr key={det.id} className="border-b">
-                          <td className="py-2">{det.producto?.nombre ?? '-'}</td>
+                          <td className="py-2">{det.plato?.nombre ?? '-'}</td>
                           <td className="text-right py-2">{det.cantidad}</td>
                           <td className="text-right py-2">S/ {Number(det.precio).toFixed(2)}</td>
                           <td className="text-right py-2">S/ {(det.cantidad * det.precio).toFixed(2)}</td>

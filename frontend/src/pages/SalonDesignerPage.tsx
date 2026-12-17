@@ -1,11 +1,13 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Save } from 'lucide-react';
+import { useBlocker } from 'react-router-dom';
+import { AlertTriangle, Link2, Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { areasService } from '../services/areas.service';
 import { mesasService } from '../services/mesas.service';
 import { MesaCanvas } from '../components/MesaCanvas';
 import { GestorAreas } from '../components/GestorAreas';
+import { UnirMesasDialog } from '../components/salon/UnirMesasDialog';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -13,12 +15,15 @@ import { Label } from '../components/ui/label';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from '../components/ui/dialog';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import type { Area, Mesa } from '../types';
+import type { Area, Mesa, PaginatedResponse } from '../types';
+
+type PosicionMesa = { id: number; x: number; y: number };
 
 /**
  * Página de Diseño de Salón — CRUD fusionado de áreas y mesas.
@@ -41,6 +46,8 @@ export function SalonDesignerPage() {
   const [mesaDialogAbierto, setMesaDialogAbierto] = useState(false);
   const [eliminarAreaDialog, setEliminarAreaDialog] = useState(false);
   const [eliminarMesaDialog, setEliminarMesaDialog] = useState(false);
+  const [unirMesasDialog, setUnirMesasDialog] = useState(false);
+  const [separarMesaId, setSepararMesaId] = useState<number | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   // Form state
@@ -69,9 +76,40 @@ export function SalonDesignerPage() {
     return map;
   }, [mesas, posicionesEditadas]);
 
+  // Hay cambios reales si alguna posición editada difiere de la del servidor.
+  const hayCambiosSinGuardar = useMemo(() => {
+    for (const [id, pos] of posicionesEditadas) {
+      const mesa = mesas.find((m: Mesa) => m.id === id);
+      if (mesa && (mesa.pos_x !== pos.x || mesa.pos_y !== pos.y)) {
+        return true;
+      }
+    }
+    return false;
+  }, [posicionesEditadas, mesas]);
+
+  // Bloquea la navegación interna (sidebar, atrás/adelante) si hay cambios.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      hayCambiosSinGuardar && currentLocation.pathname !== nextLocation.pathname,
+  );
+
+  // Cerrar o recargar la pestaña también debe advertir al usuario.
+  useEffect(() => {
+    if (!hayCambiosSinGuardar) return;
+
+    const advertirAntesDeSalir = (evento: BeforeUnloadEvent) => {
+      evento.preventDefault();
+      evento.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', advertirAntesDeSalir);
+    return () => window.removeEventListener('beforeunload', advertirAntesDeSalir);
+  }, [hayCambiosSinGuardar]);
+
   const areaActual = areas.find((a: Area) => a.id === areaSeleccionada) ?? null;
   const mesasArea = mesas.filter((m: Mesa) => m.area_id === areaSeleccionada);
   const mesaAEliminar = mesas.find((m: Mesa) => m.id === mesaSeleccionada) ?? null;
+  const mesaASeparar = mesas.find((m: Mesa) => m.id === separarMesaId) ?? null;
 
   // Mutations
   const crearAreaMutation = useMutation({
@@ -117,18 +155,36 @@ export function SalonDesignerPage() {
     onError: () => toast.error('Error al eliminar la mesa'),
   });
 
-  const guardarPosicionesMutation = useMutation({
-    mutationFn: async () => {
-      const posicionesArray = Array.from(posiciones.entries()).map(([id, pos]) => ({
-        id,
-        x: pos.x,
-        y: pos.y,
-      }));
-      // Filtrar solo mesas del área actual
-      const mesasAreaIds = mesasArea.map((m) => m.id);
-      return mesasService.updatePositions(posicionesArray.filter((p) => mesasAreaIds.includes(p.id)));
-    },
+  const separarMesaMutation = useMutation({
+    mutationFn: (id: number) => mesasService.separar(id),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mesas'] });
+      toast.success('Mesas separadas correctamente');
+      setSepararMesaId(null);
+    },
+    onError: () => toast.error('No se pudieron separar las mesas'),
+  });
+
+  const guardarPosicionesMutation = useMutation({
+    mutationFn: (posicionesPendientes: PosicionMesa[]) =>
+      mesasService.updatePositions(posicionesPendientes),
+    onSuccess: (_data, guardadas) => {
+      const mapa = new Map(guardadas.map((p) => [p.id, p]));
+
+      // Reflejar de inmediato las posiciones guardadas en la caché.
+      queryClient.setQueryData<PaginatedResponse<Mesa>>(['mesas'], (actual) => {
+        if (!actual) return actual;
+
+        return {
+          ...actual,
+          data: actual.data.map((mesa) => {
+            const pos = mapa.get(mesa.id);
+            return pos ? { ...mesa, pos_x: pos.x, pos_y: pos.y } : mesa;
+          }),
+        };
+      });
+
+      setPosicionesEditadas(new Map());
       toast.success('Posiciones guardadas correctamente');
       setGuardando(false);
     },
@@ -142,6 +198,26 @@ export function SalonDesignerPage() {
     setPosicionesEditadas((prev) => new Map(prev).set(id, { x, y }));
   }, []);
 
+  /** Posiciones modificadas que realmente difieren de las guardadas. */
+  const obtenerPosicionesPendientes = (): PosicionMesa[] =>
+    Array.from(posicionesEditadas.entries())
+      .map(([id, pos]) => ({ id, x: pos.x, y: pos.y }))
+      .filter(({ id, x, y }) => {
+        const mesa = mesas.find((m: Mesa) => m.id === id);
+        return mesa ? mesa.pos_x !== x || mesa.pos_y !== y : false;
+      });
+
+  const guardarCambios = async () => {
+    const pendientes = obtenerPosicionesPendientes();
+
+    if (pendientes.length === 0) {
+      setPosicionesEditadas(new Map());
+      return;
+    }
+
+    await guardarPosicionesMutation.mutateAsync(pendientes);
+  };
+
   const handleCrearArea = (e: React.FormEvent) => {
     e.preventDefault();
     if (!nombreArea.trim()) return;
@@ -154,9 +230,27 @@ export function SalonDesignerPage() {
     setMesaDialogAbierto(false);
   };
 
-  const handleGuardarPosiciones = () => {
+  const handleGuardarPosiciones = async () => {
     setGuardando(true);
-    guardarPosicionesMutation.mutate();
+    try {
+      await guardarCambios();
+    } catch {
+      // El toast de error lo muestra la mutación.
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const handleGuardarYSalir = async () => {
+    setGuardando(true);
+    try {
+      await guardarCambios();
+      blocker.proceed?.();
+    } catch {
+      // Si falla el guardado, se mantiene la alerta para reintentar.
+    } finally {
+      setGuardando(false);
+    }
   };
 
   if (areasLoading || mesasLoading) {
@@ -182,6 +276,15 @@ export function SalonDesignerPage() {
             >
               <Plus className="mr-2 size-4" aria-hidden />
               Nueva área
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setUnirMesasDialog(true)}
+              disabled={mesas.length < 2}
+            >
+              <Link2 className="mr-2 size-4" aria-hidden />
+              Unir mesas
             </Button>
             <Button
               type="button"
@@ -256,6 +359,8 @@ export function SalonDesignerPage() {
                   setMesaSeleccionada(id);
                   setEliminarMesaDialog(true);
                 }}
+                onUnirMesas={() => setUnirMesasDialog(true)}
+                onSepararMesa={(id) => setSepararMesaId(id)}
                 mesaDialogAbierto={mesaDialogAbierto}
                 onMesaDialogChange={setMesaDialogAbierto}
               />
@@ -285,6 +390,52 @@ export function SalonDesignerPage() {
           </div>
         </div>
       )}
+
+      {/* Alerta de cambios sin guardar al intentar navegar */}
+      <Dialog
+        open={blocker.state === 'blocked'}
+        onOpenChange={(abierto) => {
+          if (!abierto && !guardando) blocker.reset?.();
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-5 text-warning" aria-hidden />
+              Cambios sin guardar
+            </DialogTitle>
+            <DialogDescription>
+              Moviste mesas en el lienzo y aún no guardaste sus posiciones. Si
+              sales ahora, esos cambios se perderán.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => blocker.reset?.()}
+              disabled={guardando}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => blocker.proceed?.()}
+              disabled={guardando}
+            >
+              Salir sin guardar
+            </Button>
+            <Button
+              type="button"
+              onClick={handleGuardarYSalir}
+              disabled={guardando}
+            >
+              {guardando ? 'Guardando...' : 'Guardar y salir'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Dialog nueva área */}
       <Dialog open={areaDialogAbierto} onOpenChange={setAreaDialogAbierto}>
@@ -333,6 +484,25 @@ export function SalonDesignerPage() {
         description={`¿Está seguro de eliminar la mesa "${mesaAEliminar?.nombre}"? Esta acción no se puede deshacer.`}
         onConfirm={() => mesaAEliminar && eliminarMesaMutation.mutate(mesaAEliminar.id)}
         loading={eliminarMesaMutation.isPending}
+      />
+
+      <UnirMesasDialog
+        open={unirMesasDialog}
+        onOpenChange={setUnirMesasDialog}
+        mesas={mesas}
+        principalInicialId={mesaSeleccionada}
+      />
+
+      <ConfirmDialog
+        open={separarMesaId !== null}
+        onOpenChange={(abierto) => {
+          if (!abierto) setSepararMesaId(null);
+        }}
+        title="Separar mesas"
+        description={`¿Desea separar el grupo de "${mesaASeparar?.nombre_grupo ?? mesaASeparar?.nombre ?? ''}"? La mesa principal conservará el pedido y las secundarias quedarán libres.`}
+        confirmText="Separar mesas"
+        onConfirm={() => separarMesaId && separarMesaMutation.mutate(separarMesaId)}
+        loading={separarMesaMutation.isPending}
       />
     </div>
   );

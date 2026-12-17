@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Trash2, Plus } from 'lucide-react';
+import { Link2, Trash2, Plus, Unlink2 } from 'lucide-react';
 import type { Area, Mesa } from '../types';
+import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -18,6 +19,8 @@ interface GestorAreasProps {
   onEliminarArea: () => void;
   onNuevaMesa: (nombre: string) => void;
   onEliminarMesa: (id: number) => void;
+  onUnirMesas: () => void;
+  onSepararMesa: (id: number) => void;
   mesaDialogAbierto: boolean;
   onMesaDialogChange: (open: boolean) => void;
 }
@@ -32,6 +35,8 @@ export function GestorAreas({
   onEliminarArea,
   onNuevaMesa,
   onEliminarMesa,
+  onUnirMesas,
+  onSepararMesa,
   mesaDialogAbierto,
   onMesaDialogChange,
 }: GestorAreasProps) {
@@ -58,9 +63,21 @@ export function GestorAreas({
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-border p-4">
-        <h3 className="font-heading text-sm font-semibold text-card-foreground">
-          Mesas del área
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-heading text-sm font-semibold text-card-foreground">
+            Mesas del área
+          </h3>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onUnirMesas}
+            disabled={mesas.length < 2}
+          >
+            <Link2 className="mr-1 size-3.5" aria-hidden />
+            Unir
+          </Button>
+        </div>
         <p className="mt-1 text-xs text-muted-foreground">
           {mesas.length} {mesas.length === 1 ? 'mesa' : 'mesas'} en &quot;{area.nombre}&quot;
         </p>
@@ -73,24 +90,69 @@ export function GestorAreas({
           </p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {mesas.map((mesa) => (
-              <li
-                key={mesa.id}
-                className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2"
-              >
-                <span className="text-sm text-card-foreground">{mesa.nombre}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => onEliminarMesa(mesa.id)}
-                  aria-label={`Eliminar mesa ${mesa.nombre}`}
-                  className="size-8 text-muted-foreground hover:text-destructive"
+            {mesas.map((mesa) => {
+              const esPrincipal = (mesa.unidas?.length ?? 0) > 0;
+              const esSecundaria = mesa.mesa_principal_id !== null;
+
+              return (
+                <li
+                  key={mesa.id}
+                  className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2"
                 >
-                  <Trash2 className="size-4" aria-hidden />
-                </Button>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm text-card-foreground">
+                        {mesa.nombre}
+                      </span>
+                      {esPrincipal && (
+                        <Badge variant="info" className="text-[10px]">
+                          GRUPO {mesa.unidas?.length}
+                        </Badge>
+                      )}
+                      {esSecundaria && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          UNIDA
+                        </Badge>
+                      )}
+                    </div>
+                    {esPrincipal && (
+                      <p className="truncate text-[10px] text-muted-foreground">
+                        + {mesa.unidas?.map((unida) => unida.nombre).join(' + ')}
+                      </p>
+                    )}
+                    {esSecundaria && (
+                      <p className="truncate text-[10px] text-muted-foreground">
+                        Principal: {mesa.principal?.nombre ?? '—'}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center">
+                    {esPrincipal && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => onSepararMesa(mesa.id)}
+                        aria-label={`Separar mesas de ${mesa.nombre}`}
+                        className="size-8 text-muted-foreground"
+                      >
+                        <Unlink2 className="size-4" aria-hidden />
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => onEliminarMesa(mesa.id)}
+                      aria-label={`Eliminar mesa ${mesa.nombre}`}
+                      className="size-8 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

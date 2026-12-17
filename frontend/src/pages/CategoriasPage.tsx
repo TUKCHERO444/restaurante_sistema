@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Switch } from '../components/ui/switch';
 import { Label } from '../components/ui/label';
 import type { Categoria } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function CategoriasPage() {
   const queryClient = useQueryClient();
@@ -33,8 +34,8 @@ export function CategoriasPage() {
       toast.success('Categoría creada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear categoría');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear categoría'));
     },
   });
 
@@ -45,8 +46,8 @@ export function CategoriasPage() {
       toast.success('Categoría actualizada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar categoría');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar categoría'));
     },
   });
 
@@ -57,8 +58,8 @@ export function CategoriasPage() {
       toast.success('Categoría eliminada exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: tiene productos asociados');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: tiene productos asociados'));
       setDeleteTarget(null);
     },
   });
@@ -93,7 +94,7 @@ export function CategoriasPage() {
 
     const formData = new FormData();
     formData.append('nombre', form.nombre);
-    formData.append('activo', String(form.activo));
+    formData.append('activo', form.activo ? '1' : '0');
     if (form.imagen) formData.append('imagen', form.imagen);
 
     if (editing) {
@@ -168,7 +169,7 @@ export function CategoriasPage() {
               <Label>Imagen</Label>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png"
                 onChange={(e) => setForm({ ...form, imagen: e.target.files?.[0] ?? null })}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               />

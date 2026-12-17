@@ -3,9 +3,13 @@
  * Define los módulos principales y sus metadatos para breadcrumb y título.
  */
 
+import type { Rol } from '@/types/auth';
+
 export interface Modulo {
   ruta: string;
   label: string;
+  /** Si existe, el módulo sólo se muestra a estos roles. */
+  roles?: Rol[];
 }
 
 export const MODULOS: Modulo[] = [
@@ -13,7 +17,9 @@ export const MODULOS: Modulo[] = [
   { ruta: '/admin/usuarios', label: 'Usuarios' },
   { ruta: '/admin/mesas', label: 'Diseño de Salón' },
   { ruta: '/admin/pos', label: 'Punto de Venta' },
+  { ruta: '/admin/cocina', label: 'Cocina', roles: ['cocina', 'administrador'] },
   { ruta: '/admin/categorias', label: 'Categorías' },
+  { ruta: '/admin/platos', label: 'Platos' },
   { ruta: '/admin/productos', label: 'Productos' },
   { ruta: '/admin/clientes', label: 'Clientes' },
   { ruta: '/admin/reservas', label: 'Reservas' },

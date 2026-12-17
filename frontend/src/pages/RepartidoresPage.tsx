@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Switch } from '../components/ui/switch';
 import { Label } from '../components/ui/label';
 import type { Repartidor } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function RepartidoresPage() {
   const queryClient = useQueryClient();
@@ -33,8 +34,8 @@ export function RepartidoresPage() {
       toast.success('Repartidor creado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear repartidor');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear repartidor'));
     },
   });
 
@@ -45,8 +46,8 @@ export function RepartidoresPage() {
       toast.success('Repartidor actualizado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar repartidor');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar repartidor'));
     },
   });
 
@@ -57,8 +58,8 @@ export function RepartidoresPage() {
       toast.success('Repartidor eliminado exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: tiene repartos asociados');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: tiene repartos asociados'));
       setDeleteTarget(null);
     },
   });

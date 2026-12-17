@@ -2,13 +2,21 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\NormalizaBooleanos;
 use Illuminate\Foundation\Http\FormRequest;
 
 class ProductoFormRequest extends FormRequest
 {
+    use NormalizaBooleanos;
+
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->normalizarBooleanos(['vendible', 'activo', 'recomendado_chef', 'nuevo']);
     }
 
     public function rules(): array
@@ -23,14 +31,14 @@ class ProductoFormRequest extends FormRequest
             'costo' => 'nullable|numeric|min:0|max:999999.99',
             'stock' => 'nullable|integer|min:0',
             'vendible' => 'boolean',
-            'imagen' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
+            'imagen' => 'nullable|image|mimes:jpeg,jpg,png|max:2048',
             'activo' => 'boolean',
             'recomendado_chef' => 'boolean',
             'nuevo' => 'boolean',
         ];
 
         if ($this->isMethod('put') || $this->isMethod('patch')) {
-            $rules['codigo_barras'] = 'nullable|string|max:255|unique:productos,codigo_barras,' . $this->route('producto');
+            $rules['codigo_barras'] = 'nullable|string|max:255|unique:productos,codigo_barras,'.$this->route('producto');
         }
 
         return $rules;
@@ -50,7 +58,7 @@ class ProductoFormRequest extends FormRequest
             'stock.min' => 'El stock no puede ser negativo.',
             'codigo_barras.unique' => 'Este código de barras ya está registrado.',
             'imagen.image' => 'El archivo debe ser una imagen.',
-            'imagen.mimes' => 'La imagen debe ser JPEG, PNG, JPG o WEBP.',
+            'imagen.mimes' => 'La imagen debe ser JPG, JPEG o PNG.',
             'imagen.max' => 'La imagen no puede exceder 2MB.',
         ];
     }

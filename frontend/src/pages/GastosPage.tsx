@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InputField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import type { Gasto } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function GastosPage() {
   const queryClient = useQueryClient();
@@ -30,8 +31,8 @@ export function GastosPage() {
       toast.success('Gasto registrado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al registrar gasto');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al registrar gasto'));
     },
   });
 
@@ -42,8 +43,8 @@ export function GastosPage() {
       toast.success('Gasto eliminado exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al eliminar gasto');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al eliminar gasto'));
       setDeleteTarget(null);
     },
   });

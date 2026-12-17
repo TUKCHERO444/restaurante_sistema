@@ -7,7 +7,7 @@ use App\Models\Cliente;
 use App\Models\Mesa;
 use App\Models\Pedido;
 use App\Models\PedidoDetalle;
-use App\Models\Producto;
+use App\Models\Plato;
 use App\Models\SerieDocumento;
 use App\Models\Usuario;
 use Illuminate\Database\Seeder;
@@ -28,14 +28,14 @@ class PedidoSeeder extends Seeder
         $mesas = Mesa::pluck('id')->all();
         $clientes = Cliente::all();
         $cajas = Caja::where('estado', 'cerrada')->pluck('id')->all();
-        $productos = Producto::where('vendible', true)->where('activo', true)->get();
+        $platos = Plato::where('activo', true)->get();
 
         for ($i = 0; $i < 100; $i++) {
-            $this->crearPedido($usuario, $mesas, $clientes, $cajas, $productos, false);
+            $this->crearPedido($usuario, $mesas, $clientes, $cajas, $platos, false);
         }
 
         for ($i = 0; $i < 100; $i++) {
-            $this->crearPedido($usuario, $mesas, $clientes, $cajas, $productos, true);
+            $this->crearPedido($usuario, $mesas, $clientes, $cajas, $platos, true);
         }
     }
 
@@ -44,7 +44,7 @@ class PedidoSeeder extends Seeder
         array $mesas,
         $clientes,
         array $cajas,
-        $productos,
+        $platos,
         bool $delivery
     ): Pedido {
         $estado = fake()->randomElement(
@@ -80,20 +80,20 @@ class PedidoSeeder extends Seeder
             'creado_en' => fake()->dateTimeBetween('-60 days', 'now'),
         ]);
 
-        // Líneas con precio congelado del producto
+        // Líneas con precio congelado del plato
         $bruto = 0;
         $numLineas = fake()->numberBetween(1, 4);
 
         for ($l = 0; $l < $numLineas; $l++) {
-            $producto = $productos->random();
+            $plato = $platos->random();
             $cantidad = fake()->numberBetween(1, 3);
-            $bruto += $cantidad * (float) $producto->precio;
+            $bruto += $cantidad * (float) $plato->precio_venta;
 
             PedidoDetalle::create([
                 'pedido_id' => $pedido->id,
-                'producto_id' => $producto->id,
+                'plato_id' => $plato->id,
                 'cantidad' => $cantidad,
-                'precio' => $producto->precio,
+                'precio' => $plato->precio_venta,
                 'nota' => fake()->boolean(15) ? 'Sin picante' : null,
                 'estado' => $estado === 'completada'
                     ? 'servido'

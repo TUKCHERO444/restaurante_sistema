@@ -6,7 +6,9 @@ import { UsuariosPage } from '@/pages/UsuariosPage';
 import { SalonDesignerPage } from '@/pages/SalonDesignerPage';
 import { PosMapaPage } from '@/pages/PosMapaPage';
 import { PosPedidoPage } from '@/pages/PosPedidoPage';
+import { CocinaPage } from '@/pages/CocinaPage';
 import { CategoriasPage } from '@/pages/CategoriasPage';
+import { PlatosPage } from '@/pages/PlatosPage';
 import { ProductosPage } from '@/pages/ProductosPage';
 import { ClientesPage } from '@/pages/ClientesPage';
 import { ReservasPage } from '@/pages/ReservasPage';
@@ -22,6 +24,7 @@ import { NotasCreditoPage } from '@/pages/NotasCreditoPage';
 import { ResumenesDiariosPage } from '@/pages/ResumenesDiariosPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { useAuth } from '@/hooks/useAuth';
+import type { Rol } from '@/types/auth';
 import type { ReactNode } from 'react';
 
 /**
@@ -45,6 +48,29 @@ function RutaProtegida({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Restringe un módulo a los roles indicados; el resto vuelve al dashboard. */
+function RutaPorRol({ roles, children }: { roles: Rol[]; children: ReactNode }) {
+  const { usuario, cargando } = useAuth();
+
+  if (cargando) {
+    return (
+      <div className="flex min-h-svh items-center justify-center">
+        <div className="animate-pulse text-muted-foreground">Cargando...</div>
+      </div>
+    );
+  }
+
+  if (!usuario) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!roles.includes(usuario.rol)) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  return <>{children}</>;
+}
+
 export const router = createBrowserRouter([
   {
     path: '/login',
@@ -63,7 +89,16 @@ export const router = createBrowserRouter([
       { path: 'mesas', element: <SalonDesignerPage /> },
       { path: 'pos', element: <PosMapaPage /> },
       { path: 'pos/mesa/:mesaId', element: <PosPedidoPage /> },
+      {
+        path: 'cocina',
+        element: (
+          <RutaPorRol roles={['cocina', 'administrador']}>
+            <CocinaPage />
+          </RutaPorRol>
+        ),
+      },
       { path: 'categorias', element: <CategoriasPage /> },
+      { path: 'platos', element: <PlatosPage /> },
       { path: 'productos', element: <ProductosPage /> },
       { path: 'clientes', element: <ClientesPage /> },
       { path: 'reservas', element: <ReservasPage /> },

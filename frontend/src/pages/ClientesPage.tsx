@@ -10,6 +10,21 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InputField, SelectField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import type { Cliente } from '../types';
+import { mensajeError } from '../lib/errors';
+
+const LONGITUD_DOCUMENTO: Record<string, number> = {
+  DNI: 8,
+  RUC: 11,
+  CE: 11,
+  PASAPORTE: 11,
+};
+
+const ETIQUETA_DOCUMENTO: Record<string, string> = {
+  DNI: 'DNI',
+  RUC: 'RUC',
+  CE: 'CE',
+  PASAPORTE: 'Pasaporte',
+};
 
 export function ClientesPage() {
   const queryClient = useQueryClient();
@@ -18,7 +33,7 @@ export function ClientesPage() {
   const [deleteTarget, setDeleteTarget] = useState<Cliente | null>(null);
   const [form, setForm] = useState({
     nombre: '',
-    tipo_documento: 'DNI',
+    tipo_documento: '',
     numero_documento: '',
     correo: '',
     telefono: '',
@@ -38,8 +53,8 @@ export function ClientesPage() {
       toast.success('Cliente creado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear cliente');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear cliente'));
     },
   });
 
@@ -50,8 +65,8 @@ export function ClientesPage() {
       toast.success('Cliente actualizado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar cliente');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar cliente'));
     },
   });
 
@@ -62,15 +77,15 @@ export function ClientesPage() {
       toast.success('Cliente eliminado exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: tiene pedidos asociados');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: tiene pedidos asociados'));
       setDeleteTarget(null);
     },
   });
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ nombre: '', tipo_documento: 'DNI', numero_documento: '', correo: '', telefono: '', direccion: '' });
+    setForm({ nombre: '', tipo_documento: '', numero_documento: '', correo: '', telefono: '', direccion: '' });
     setErrors({});
     setDialogOpen(true);
   };
@@ -92,25 +107,67 @@ export function ClientesPage() {
   const closeDialog = () => {
     setDialogOpen(false);
     setEditing(null);
-    setForm({ nombre: '', tipo_documento: 'DNI', numero_documento: '', correo: '', telefono: '', direccion: '' });
+    setForm({ nombre: '', tipo_documento: '', numero_documento: '', correo: '', telefono: '', direccion: '' });
     setErrors({});
+  };
+
+  const cambiarTipoDocumento = (tipo: string) => {
+    setForm({ ...form, tipo_documento: tipo, numero_documento: '' });
+    setErrors((prev) => ({ ...prev, numero_documento: '' }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const newErrors: Record<string, string> = {};
-    if (!form.nombre.trim()) newErrors.nombre = 'El nombre es obligatorio';
+
+    if (!form.tipo_documento) {
+      newErrors.tipo_documento = 'Selecciona el tipo de documento';
+    } else {
+      const longitud = LONGITUD_DOCUMENTO[form.tipo_documento];
+      const etiqueta = ETIQUETA_DOCUMENTO[form.tipo_documento] ?? 'documento';
+
+      if (!form.numero_documento.trim()) {
+        newErrors.numero_documento = 'El número de documento es obligatorio';
+      } else if (!/^\d+$/.test(form.numero_documento) || form.numero_documento.length !== longitud) {
+        newErrors.numero_documento = `${etiqueta} debe tener ${longitud} dígitos numéricos`;
+      }
+    }
+
+    if (!form.nombre.trim()) {
+      newErrors.nombre = 'El nombre es obligatorio';
+    } else if (!/^[\p{L}\s]+$/u.test(form.nombre.trim())) {
+      newErrors.nombre = 'El nombre solo debe contener letras y espacios';
+    }
+
+    if (form.correo.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.correo.trim())) {
+      newErrors.correo = 'Ingresa un correo válido';
+    }
+
+    if (form.telefono.trim() && !/^9\d{8}$/.test(form.telefono.trim())) {
+      newErrors.telefono = 'El teléfono debe tener 9 dígitos y empezar con 9';
+    }
+
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) return;
 
+    const payload = {
+      ...form,
+      nombre: form.nombre.trim(),
+      numero_documento: form.numero_documento.trim(),
+      correo: form.correo.trim(),
+      telefono: form.telefono.trim(),
+      direccion: form.direccion.trim(),
+    };
+
     if (editing) {
-      updateMutation.mutate({ id: editing.id, data: form });
+      updateMutation.mutate({ id: editing.id, data: payload });
     } else {
-      createMutation.mutate(form);
+      createMutation.mutate(payload);
     }
   };
 
   const clientes = data?.data ?? [];
+  const longitudDocumento = LONGITUD_DOCUMENTO[form.tipo_documento] ?? 11;
 
   return (
     <div className="space-y-6">
@@ -158,44 +215,72 @@ export function ClientesPage() {
             <DialogTitle>{editing ? 'Editar cliente' : 'Nuevo cliente'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <InputField
-              label="Nombre"
-              value={form.nombre}
-              onChange={(e) => setForm({ ...form, nombre: e.target.value })}
-              error={errors.nombre}
-              required
-              placeholder="Ej: Juan Pérez"
-            />
             <div className="grid grid-cols-2 gap-4">
               <SelectField
                 label="Tipo de documento"
                 value={form.tipo_documento}
-                onValueChange={(v) => setForm({ ...form, tipo_documento: v })}
+                onValueChange={cambiarTipoDocumento}
                 options={[
                   { value: 'DNI', label: 'DNI' },
                   { value: 'RUC', label: 'RUC' },
                   { value: 'CE', label: 'CE' },
                   { value: 'PASAPORTE', label: 'Pasaporte' },
                 ]}
+                error={errors.tipo_documento}
+                required
+                placeholder="Selecciona el tipo"
               />
               <InputField
                 label="Nro. documento"
                 value={form.numero_documento}
-                onChange={(e) => setForm({ ...form, numero_documento: e.target.value })}
-                placeholder="Ej: 12345678"
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    numero_documento: e.target.value.replace(/\D/g, '').slice(0, longitudDocumento),
+                  })
+                }
+                error={errors.numero_documento}
+                required
+                disabled={!form.tipo_documento}
+                inputMode="numeric"
+                maxLength={longitudDocumento}
+                placeholder={
+                  form.tipo_documento
+                    ? form.tipo_documento === 'DNI'
+                      ? 'Ej: 12345678'
+                      : 'Ej: 20123456789'
+                    : 'Elige el tipo primero'
+                }
               />
             </div>
+            <InputField
+              label="Nombre"
+              value={form.nombre}
+              onChange={(e) => setForm({ ...form, nombre: e.target.value.replace(/[^\p{L}\s]/gu, '') })}
+              error={errors.nombre}
+              required
+              placeholder="Ej: Juan Pérez"
+            />
             <InputField
               label="Correo"
               type="email"
               value={form.correo}
               onChange={(e) => setForm({ ...form, correo: e.target.value })}
+              error={errors.correo}
               placeholder="correo@ejemplo.com"
             />
             <InputField
               label="Teléfono"
               value={form.telefono}
-              onChange={(e) => setForm({ ...form, telefono: e.target.value })}
+              onChange={(e) => {
+                const digitos = e.target.value.replace(/\D/g, '').slice(0, 9);
+                if (digitos === '' || digitos.startsWith('9')) {
+                  setForm({ ...form, telefono: digitos });
+                }
+              }}
+              error={errors.telefono}
+              inputMode="numeric"
+              maxLength={9}
               placeholder="Ej: 999888777"
             />
             <InputField

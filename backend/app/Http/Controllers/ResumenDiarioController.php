@@ -41,13 +41,13 @@ class ResumenDiarioController extends Controller
             }
 
             // Verificar si ya existe un resumen para esa fecha
-            $existe = ResumenDiario::where('fecha_referencia', $fechaReferencia)->exists();
+            $existe = ResumenDiario::whereDate('fecha_referencia', $fechaReferencia)->exists();
             if ($existe) {
                 throw new \Exception('Ya existe un resumen diario para esta fecha.');
             }
 
             // Generar correlativo
-            $ultimoCorrelativo = ResumenDiario::where('fecha_referencia', $fechaReferencia)
+            $ultimoCorrelativo = ResumenDiario::whereDate('fecha_referencia', $fechaReferencia)
                 ->max('correlativo') ?? 0;
             $correlativo = $ultimoCorrelativo + 1;
 

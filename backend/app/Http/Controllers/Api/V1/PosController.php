@@ -2,19 +2,26 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\LineaPedidoActualizada;
+use App\Events\PedidoActualizado;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\LineaCocinaResource;
 use App\Models\Caja;
 use App\Models\Categoria;
 use App\Models\Cliente;
 use App\Models\Mesa;
-use App\Models\MovimientoInventario;
 use App\Models\Pedido;
 use App\Models\PedidoDetalle;
-use App\Models\Producto;
+use App\Models\Plato;
 use App\Models\SerieDocumento;
+use App\Services\Cocina\LineaEstadoService;
+use App\Services\Salon\UnionMesasService;
+use App\Support\CobroValidator;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * API del Punto de Venta (POS).
@@ -25,6 +32,11 @@ use Illuminate\Support\Facades\DB;
  */
 class PosController extends Controller
 {
+    public function __construct(
+        private readonly LineaEstadoService $lineaEstado,
+        private readonly UnionMesasService $union,
+    ) {}
+
     /**
      * Mapa de mesas con su estado en vivo.
      *
@@ -33,13 +45,18 @@ class PosController extends Controller
      */
     public function mapaMesas(): JsonResponse
     {
-        $mesas = Mesa::with('area')
+        $mesas = Mesa::with([
+            'area',
+            'principal:id,nombre,mesa_principal_id',
+            'principal.unidas:id,nombre,mesa_principal_id,estado',
+            'unidas:id,nombre,mesa_principal_id,estado',
+        ])
             ->orderBy('area_id')
             ->orderBy('pos_y')
             ->orderBy('pos_x')
             ->get();
 
-        // Pedidos pendientes con sus líneas, indexados por mesa.
+        // Pedidos pendientes con sus líneas, indexados por mesa principal.
         $pedidos = Pedido::with('detalles')
             ->where('estado', 'pendiente')
             ->whereNotNull('mesa_id')
@@ -47,14 +64,18 @@ class PosController extends Controller
             ->keyBy('mesa_id');
 
         $resultado = $mesas->map(function (Mesa $mesa) use ($pedidos) {
-            $pedido = $pedidos->get($mesa->id);
+            $principal = $mesa->mesa_principal_id !== null && $mesa->principal
+                ? $mesa->principal
+                : $mesa;
+
+            $pedido = $pedidos->get($principal->id);
 
             if ($pedido) {
                 $estado = 'ocupada';
                 $total = (float) $pedido->detalles->sum(
                     fn (PedidoDetalle $d) => (float) $d->precio * $d->cantidad
                 );
-            } elseif ($mesa->estado === 'reservada') {
+            } elseif ($principal->estado === 'reservada') {
                 $estado = 'reservada';
                 $total = null;
             } else {
@@ -62,10 +83,32 @@ class PosController extends Controller
                 $total = null;
             }
 
+            $grupo = null;
+
+            if ($mesa->mesa_principal_id !== null || $mesa->unidas->isNotEmpty()) {
+                $mesasGrupo = collect([$principal])
+                    ->merge($principal->unidas)
+                    ->unique('id')
+                    ->values();
+
+                $grupo = [
+                    'principal_id' => $principal->id,
+                    'principal_nombre' => $principal->nombre,
+                    'nombre' => $mesasGrupo->pluck('nombre')->implode(' + '),
+                    'es_principal' => $mesa->id === $principal->id,
+                    'mesas' => $mesasGrupo->map(fn (Mesa $item) => [
+                        'id' => $item->id,
+                        'nombre' => $item->nombre,
+                        'es_principal' => $item->id === $principal->id,
+                    ])->values(),
+                ];
+            }
+
             return [
                 'mesa' => $mesa,
                 'estado' => $estado,
                 'total' => $total,
+                'grupo' => $grupo,
             ];
         })->values();
 
@@ -79,31 +122,53 @@ class PosController extends Controller
     {
         $mesa->load('area');
 
-        $pedido = Pedido::with('detalles.producto')
-            ->where('mesa_id', $mesa->id)
+        $principal = $this->union->resolverPrincipal($mesa);
+        $principal->load([
+            'area',
+            'principal:id,nombre,mesa_principal_id',
+            'unidas:id,nombre,mesa_principal_id,estado',
+        ]);
+
+        $pedido = Pedido::with([
+            'detalles.plato' => fn ($query) => $query
+                ->select('id', 'nombre', 'precio', 'imagen'),
+        ])
+            ->where('mesa_id', $principal->id)
             ->where('estado', 'pendiente')
             ->latest('id')
             ->first();
 
-        $mesasLibres = $this->mesasLibres($mesa->id);
-
+        // Las mesas libres se consultan aparte (solo al abrir "Mover mesa"):
+        // incluirlas aquí multiplicaba el peso de esta respuesta.
         return response()->json([
             'mesa' => $mesa,
+            'mesa_principal' => $principal,
+            'mesas_grupo' => $this->union->mesasDelGrupo($principal),
             'pedido' => $pedido,
             'detalles' => $pedido?->detalles ?? [],
-            'mesasLibres' => $mesasLibres,
         ]);
+    }
+
+    /**
+     * Mesas disponibles para mover un pedido (consulta bajo demanda).
+     */
+    public function mesasDisponibles(Mesa $mesa): JsonResponse
+    {
+        $idsGrupo = $this->union->mesasDelGrupo($mesa)->pluck('id')->all();
+
+        return response()->json(
+            $this->mesasLibresQuery($mesa->id, $idsGrupo)
+        );
     }
 
     /**
      * Categorías activas con sus productos vendibles y activos.
      */
-    public function categoriasConProductos(): JsonResponse
+    public function categoriasConPlatos(): JsonResponse
     {
         $categorias = Categoria::where('activo', true)
-            ->with(['productos' => fn ($q) => $q
+            ->with(['platos' => fn ($q) => $q
                 ->where('activo', true)
-                ->where('vendible', true)
                 ->orderBy('nombre')])
             ->orderBy('nombre')
             ->get();
@@ -114,34 +179,44 @@ class PosController extends Controller
     /**
      * Agrega un producto al pedido de la mesa (crea la orden si no existe).
      */
-    public function agregarProducto(Request $request, Mesa $mesa): JsonResponse
+    public function agregarPlato(Request $request, Mesa $mesa): JsonResponse
     {
         $datos = $request->validate([
-            'producto_id' => 'required|exists:productos,id',
+            'plato_id' => 'required|exists:platos,id',
             'cantidad' => 'nullable|integer|min:1|max:999',
             'pedido_id' => 'nullable|integer|exists:pedidos,id',
         ]);
 
         $cantidad = $datos['cantidad'] ?? 1;
-        $producto = Producto::findOrFail($datos['producto_id']);
 
-        if ($producto->stock !== null && $producto->stock < $cantidad) {
-            return response()->json(['error' => 'Stock insuficiente.'], 422);
-        }
+        $principal = $this->union->resolverPrincipal($mesa);
 
-        $pedido = DB::transaction(function () use ($request, $mesa, $datos, $cantidad, $producto) {
+        [$pedido, $linea] = DB::transaction(function () use ($request, $principal, $datos, $cantidad) {
+            $principal = Mesa::whereKey($principal->id)->lockForUpdate()->firstOrFail();
+            $plato = Plato::lockForUpdate()->findOrFail($datos['plato_id']);
+            $precio = $plato->precio_venta;
+
             $pedido = null;
 
             if (! empty($datos['pedido_id'])) {
                 $pedido = Pedido::where('id', $datos['pedido_id'])
+                    ->where('mesa_id', $principal->id)
                     ->where('estado', 'pendiente')
+                    ->lockForUpdate()
                     ->first();
+
+                if (! $pedido) {
+                    throw ValidationException::withMessages([
+                        'pedido_id' => 'El pedido no pertenece a la mesa o al grupo seleccionado.',
+                    ]);
+                }
             }
 
             if (! $pedido) {
-                $pedido = Pedido::where('mesa_id', $mesa->id)
+                $pedido = Pedido::where('mesa_id', $principal->id)
                     ->where('estado', 'pendiente')
                     ->latest('id')
+                    ->lockForUpdate()
                     ->first();
             }
 
@@ -151,7 +226,7 @@ class PosController extends Controller
                     ->first();
 
                 $pedido = Pedido::create([
-                    'mesa_id' => $mesa->id,
+                    'mesa_id' => $principal->id,
                     'usuario_id' => $request->user()->id,
                     'caja_id' => $cajaAbierta?->id,
                     'estado' => 'pendiente',
@@ -159,21 +234,116 @@ class PosController extends Controller
                 ]);
             }
 
-            $pedido->detalles()->create([
-                'producto_id' => $producto->id,
-                'cantidad' => $cantidad,
-                'precio' => $producto->precio_promocional ?? $producto->precio,
-                'estado' => 'pendiente',
-            ]);
+            // Si el producto ya está en el borrador se incrementa esa misma
+            // línea en lugar de duplicarla. Las líneas ya enviadas a cocina se
+            // tratan aparte: agregar más unidades crea una nueva comanda.
+            $lineaExistente = $pedido->detalles()
+                ->where('plato_id', $plato->id)
+                ->where('estado', 'borrador')
+                ->where('precio', $precio)
+                ->where(function ($query) {
+                    $query->whereNull('nota')->orWhere('nota', '');
+                })
+                ->lockForUpdate()
+                ->first();
 
-            $mesa->update(['estado' => 'ocupada']);
+            $cantidadActual = (int) $pedido->detalles()
+                ->where('plato_id', $plato->id)
+                ->sum('cantidad');
+            $cantidadNueva = $cantidadActual + $cantidad;
+
+            if ($cantidadNueva > 999) {
+                throw ValidationException::withMessages([
+                    'cantidad' => 'La cantidad máxima por producto es 999.',
+                ]);
+            }
+
+            if ($lineaExistente) {
+                $lineaExistente->update([
+                    'cantidad' => $lineaExistente->cantidad + $cantidad,
+                ]);
+                $linea = $lineaExistente;
+            } else {
+                $linea = $pedido->detalles()->create([
+                    'plato_id' => $plato->id,
+                    'cantidad' => $cantidad,
+                    'precio' => $precio,
+                    'estado' => 'borrador',
+                ]);
+            }
+
+            Mesa::where('id', $principal->id)
+                ->orWhere('mesa_principal_id', $principal->id)
+                ->update(['estado' => 'ocupada']);
 
             $this->recalcular($pedido);
 
-            return $pedido;
+            return [$pedido, $linea];
         });
 
-        return response()->json($pedido->fresh(['detalles.producto']));
+        // El borrador solo actualiza la ocupación del mapa; cocina lo verá
+        // recién cuando el POS envíe la comanda.
+        PedidoActualizado::dispatch($pedido->id, 'borrador', $pedido->mesa_id);
+
+        return response()->json(
+            $pedido->load([
+                'detalles.plato' => fn ($query) => $query
+                    ->select('id', 'nombre', 'precio', 'imagen'),
+            ]),
+        );
+    }
+
+    /**
+     * Envía a cocina las líneas en borrador del pedido.
+     *
+     * Las líneas pasan a `pendiente` con su `enviado_en` y quedan visibles en
+     * el KDS. Si ya no hay borradores la operación es idempotente.
+     */
+    public function enviarComanda(Request $request, Pedido $pedido): JsonResponse
+    {
+        if ($pedido->estado !== 'pendiente') {
+            return response()->json(['message' => 'El pedido ya fue procesado.'], 422);
+        }
+
+        $enviadas = DB::transaction(function () use ($request, $pedido) {
+            $lineas = $pedido->detalles()
+                ->where('estado', 'borrador')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($lineas as $linea) {
+                $linea->update([
+                    'estado' => 'pendiente',
+                    'enviado_en' => now(),
+                ]);
+
+                $linea->eventos()->create([
+                    'estado_anterior' => 'borrador',
+                    'estado_nuevo' => 'pendiente',
+                    'usuario_id' => $request->user()->id,
+                    'origen' => 'pos',
+                    'motivo' => 'Comanda enviada a cocina',
+                ]);
+            }
+
+            if ($lineas->isNotEmpty()) {
+                $this->recalcular($pedido);
+            }
+
+            return $lineas;
+        });
+
+        if ($enviadas->isNotEmpty()) {
+            PedidoActualizado::dispatch($pedido->id, 'comanda', $pedido->mesa_id);
+        }
+
+        return response()->json([
+            'pedido' => $pedido->fresh([
+                'detalles.plato' => fn ($query) => $query
+                    ->select('id', 'nombre', 'precio', 'imagen'),
+            ]),
+            'enviados' => $enviadas->count(),
+        ]);
     }
 
     /**
@@ -181,6 +351,10 @@ class PosController extends Controller
      */
     public function actualizarCantidad(Request $request, PedidoDetalle $detalle): JsonResponse
     {
+        if ($mensaje = $this->mensajeEdicionBloqueada($detalle)) {
+            return response()->json(['message' => $mensaje], 422);
+        }
+
         $datos = $request->validate([
             'cantidad' => 'required|integer|min:1|max:999',
         ]);
@@ -188,7 +362,18 @@ class PosController extends Controller
         $detalle->update(['cantidad' => $datos['cantidad']]);
         $this->recalcular($detalle->pedido);
 
-        return response()->json($detalle->fresh('producto'));
+        LineaPedidoActualizada::dispatch(
+            $detalle->pedido_id,
+            $detalle->id,
+            $detalle->estado,
+            $detalle->estado,
+            'cantidad',
+        );
+
+        return response()->json($detalle->fresh([
+            'plato' => fn ($query) => $query
+                ->select('id', 'nombre', 'precio', 'imagen'),
+        ]));
     }
 
     /**
@@ -196,13 +381,28 @@ class PosController extends Controller
      */
     public function guardarNota(Request $request, PedidoDetalle $detalle): JsonResponse
     {
+        if ($mensaje = $this->mensajeEdicionBloqueada($detalle)) {
+            return response()->json(['message' => $mensaje], 422);
+        }
+
         $datos = $request->validate([
             'nota' => 'nullable|string|max:255',
         ]);
 
         $detalle->update(['nota' => $datos['nota'] ?? null]);
 
-        return response()->json($detalle->fresh('producto'));
+        LineaPedidoActualizada::dispatch(
+            $detalle->pedido_id,
+            $detalle->id,
+            $detalle->estado,
+            $detalle->estado,
+            'nota',
+        );
+
+        return response()->json($detalle->fresh([
+            'plato' => fn ($query) => $query
+                ->select('id', 'nombre', 'precio', 'imagen'),
+        ]));
     }
 
     /**
@@ -211,19 +411,51 @@ class PosController extends Controller
      */
     public function eliminarLinea(PedidoDetalle $detalle): JsonResponse
     {
+        if (! in_array($detalle->estado, ['borrador', 'pendiente'], true)) {
+            $mensaje = in_array($detalle->estado, ['en_cocina', 'preparado'], true)
+                ? 'La línea está en preparación o lista para servir. Cocina debe completarla o un administrador debe cancelarla.'
+                : 'La línea ya fue entregada; no se puede eliminar.';
+
+            return response()->json(['message' => $mensaje], 422);
+        }
+
         $pedido = $detalle->pedido()->with('detalles')->first();
+
+        if ($pedido && $pedido->estado !== 'pendiente') {
+            return response()->json([
+                'message' => 'Solo se pueden modificar líneas de pedidos pendientes.',
+            ], 422);
+        }
+
+        $pedidoId = $detalle->pedido_id;
+        $mesaId = $pedido?->mesa_id;
+        $estadoAnterior = $detalle->estado;
+        $pedidoEliminado = false;
 
         if ($pedido && $pedido->estado === 'pendiente') {
             $detalle->delete();
 
             if ($pedido->detalles()->count() === 0) {
-                $this->liberarMesa($pedido);
+                $this->union->liberarGrupo($pedido->mesa);
                 $pedido->delete();
+                $pedidoEliminado = true;
             } else {
                 $this->recalcular($pedido);
             }
         } else {
             $detalle->delete();
+        }
+
+        LineaPedidoActualizada::dispatch(
+            $pedidoId,
+            $detalle->id,
+            $estadoAnterior,
+            null,
+            'eliminada',
+        );
+
+        if ($pedidoEliminado) {
+            PedidoActualizado::dispatch($pedidoId, 'eliminado', $mesaId);
         }
 
         return response()->json(null, 204);
@@ -246,7 +478,9 @@ class PosController extends Controller
 
         $this->recalcular($pedido);
 
-        return response()->json($pedido->fresh(['detalles.producto']));
+        PedidoActualizado::dispatch($pedido->id, 'opciones', $pedido->mesa_id);
+
+        return response()->json($pedido->fresh(['detalles.plato']));
     }
 
     /**
@@ -262,10 +496,18 @@ class PosController extends Controller
             return response()->json(['error' => 'Solo se pueden mover pedidos pendientes.'], 422);
         }
 
+        $this->union->validarNoMovible($pedido);
+
         $destino = Mesa::findOrFail($datos['mesa_id']);
 
         if ($destino->id === $pedido->mesa_id) {
             return response()->json(['error' => 'El pedido ya está en esa mesa.'], 422);
+        }
+
+        if ($destino->mesa_principal_id !== null || $destino->unidas()->exists()) {
+            throw ValidationException::withMessages([
+                'mesa_id' => 'La mesa destino pertenece a un grupo. Seleccione una mesa libre.',
+            ]);
         }
 
         $ocupada = Pedido::where('mesa_id', $destino->id)
@@ -282,12 +524,14 @@ class PosController extends Controller
         $destino->update(['estado' => 'ocupada']);
         $origen?->update(['estado' => 'libre']);
 
-        return response()->json($pedido->fresh(['mesa.area', 'detalles.producto']));
+        PedidoActualizado::dispatch($pedido->id, 'mesa', $destino->id);
+
+        return response()->json($pedido->fresh(['mesa.area', 'detalles.plato']));
     }
 
     /**
      * Cobra el pedido: calcula totales, genera comprobante, libera la mesa y
-     * descuenta stock con su kardex.
+     * finaliza el pedido.
      */
     public function cobrar(Request $request, Pedido $pedido): JsonResponse
     {
@@ -298,16 +542,32 @@ class PosController extends Controller
         $datos = $request->validate([
             'cliente_id' => 'nullable|integer|exists:clientes,id',
             'nombre_cliente' => 'nullable|string|max:255',
-            'documento_cliente' => 'nullable|string|max:255',
+            'documento_cliente' => CobroValidator::reglasDocumento(
+                (string) $request->input('tipo_comprobante'),
+            ),
             'tipo_comprobante' => 'required|in:ticket,boleta,factura',
             'metodo_pago' => 'required|in:efectivo,tarjeta',
             'monto_recibido' => 'nullable|numeric|min:0',
             'descuento' => 'nullable|numeric|min:0',
             'propina' => 'nullable|numeric|min:0',
-        ]);
+        ], CobroValidator::mensajesDocumento());
 
-        DB::transaction(function () use ($request, $pedido, $datos) {
-            $pedido->load('detalles.producto');
+        $sinServir = $this->lineaEstado->detallesSinServir($pedido);
+
+        if ($sinServir->isNotEmpty()) {
+            return $this->respuestaCobroBloqueado($sinServir);
+        }
+
+        DB::transaction(function () use ($pedido, $datos) {
+            $pedido = Pedido::whereKey($pedido->id)->lockForUpdate()->firstOrFail();
+
+            $sinServir = $this->lineaEstado->detallesSinServir($pedido);
+
+            if ($sinServir->isNotEmpty()) {
+                throw new HttpResponseException($this->respuestaCobroBloqueado($sinServir));
+            }
+
+            $pedido->load('detalles.plato');
 
             $subtotal = (float) $pedido->detalles->sum(
                 fn (PedidoDetalle $d) => (float) $d->precio * $d->cantidad
@@ -319,6 +579,12 @@ class PosController extends Controller
             $total = max(0, $subtotal - $descuento + $propina);
             $gravado = round($total / 1.18, 2);
             $igv = round($total - $gravado, 2);
+
+            CobroValidator::validarMontoExacto(
+                $datos['monto_recibido'] ?? null,
+                $total,
+                $datos['metodo_pago'],
+            );
 
             // Numeración del comprobante para boleta/factura.
             $serie = null;
@@ -333,12 +599,12 @@ class PosController extends Controller
                 }
             }
 
-            $montoRecibido = $datos['monto_recibido'] ?? null;
+            $montoRecibido = $datos['monto_recibido'] ?? $total;
 
             $pedido->update([
                 'estado' => 'completada',
                 'cliente_id' => $datos['cliente_id'] ?? null,
-                'nombre_cliente' => $datos['nombre_cliente'] ?: 'Público general',
+                'nombre_cliente' => ($datos['nombre_cliente'] ?? null) ?: 'Público general',
                 'documento_cliente' => $datos['documento_cliente'] ?? null,
                 'tipo_comprobante' => $datos['tipo_comprobante'],
                 'metodo_pago' => $datos['metodo_pago'],
@@ -354,31 +620,13 @@ class PosController extends Controller
                 'correlativo' => $correlativo,
             ]);
 
-            $this->liberarMesa($pedido);
-
-            // Descontar stock y registrar kardex.
-            foreach ($pedido->detalles as $detalle) {
-                $producto = $detalle->producto;
-                if ($producto && $producto->stock !== null) {
-                    $stockAnterior = $producto->stock;
-                    $stockNuevo = $stockAnterior - $detalle->cantidad;
-                    $producto->update(['stock' => $stockNuevo]);
-
-                    MovimientoInventario::create([
-                        'producto_id' => $producto->id,
-                        'usuario_id' => $request->user()->id,
-                        'tipo' => 'venta',
-                        'cantidad' => -$detalle->cantidad,
-                        'stock_anterior' => $stockAnterior,
-                        'stock_nuevo' => $stockNuevo,
-                        'nota' => 'Venta POS #' . $pedido->id,
-                    ]);
-                }
-            }
+            $this->union->liberarGrupo($pedido->mesa);
         });
 
+        PedidoActualizado::dispatch($pedido->id, 'cobrado', $pedido->mesa_id);
+
         return response()->json([
-            'pedido' => $pedido->fresh(['detalles.producto']),
+            'pedido' => $pedido->fresh(['detalles.plato']),
             'mensaje' => 'Cobro registrado correctamente.',
         ]);
     }
@@ -408,6 +656,53 @@ class PosController extends Controller
     }
 
     /**
+     * Entrega en mesa de una línea preparada (mozo/administrador).
+     */
+    public function entregarLinea(Request $request, PedidoDetalle $detalle): JsonResponse
+    {
+        $detalle = $this->lineaEstado->entregar($detalle, $request->user(), 'pos');
+        $pedido = $detalle->pedido()->with('detalles')->first();
+
+        return response()->json([
+            'detalle' => new LineaCocinaResource($detalle),
+            'pedido_listo_para_cobro' => $pedido
+                ? $this->lineaEstado->puedeCobrarse($pedido)
+                : false,
+        ]);
+    }
+
+    /**
+     * Entrega masiva de las líneas preparadas de un pedido.
+     */
+    public function entregarPedido(Request $request, Pedido $pedido): JsonResponse
+    {
+        $resultado = $this->lineaEstado->transicionarPedido(
+            $pedido,
+            'entregar',
+            $request->user(),
+            'pos',
+        );
+
+        return response()->json([
+            ...$resultado,
+            'pedido_listo_para_cobro' => $this->lineaEstado->puedeCobrarse($pedido),
+        ]);
+    }
+
+    /**
+     * Mensaje de bloqueo cuando una línea ya no admite edición desde el POS.
+     */
+    protected function mensajeEdicionBloqueada(PedidoDetalle $detalle): ?string
+    {
+        return match ($detalle->estado) {
+            'en_cocina' => 'La línea ya está en cocina; no se puede modificar.',
+            'preparado' => 'La línea ya fue preparada; no se puede modificar.',
+            'servido' => 'La línea ya fue entregada; no se puede modificar.',
+            default => null,
+        };
+    }
+
+    /**
      * Recalcula los totales de un pedido pendiente a partir de sus líneas.
      * Los precios ya incluyen IGV, por lo que el total no vuelve a sumarlo.
      */
@@ -432,24 +727,16 @@ class PosController extends Controller
     }
 
     /**
-     * Marca la mesa del pedido como libre (si tenía mesa).
+     * Mesas libres y sin grupo, excluyendo las mesas indicadas.
+     *
+     * @param  array<int, int>  $exceptoIds
      */
-    protected function liberarMesa(Pedido $pedido): void
-    {
-        if ($pedido->mesa_id) {
-            Mesa::where('id', $pedido->mesa_id)->update(['estado' => 'libre']);
-        }
-    }
-
-    /**
-     * Mesas sin pedido pendiente (excluye la mesa indicada).
-     */
-    protected function mesasLibres(?int $exceptoId = null)
+    protected function mesasLibresQuery(?int $exceptoId = null, array $exceptoIds = [])
     {
         return Mesa::with('area')
+            ->disponibles()
             ->when($exceptoId, fn ($q) => $q->where('id', '!=', $exceptoId))
-            ->whereDoesntHave('pedidos', fn ($q) => $q->where('estado', 'pendiente'))
-            ->where('estado', '!=', 'reservada')
+            ->when($exceptoIds !== [], fn ($q) => $q->whereNotIn('id', $exceptoIds))
             ->orderBy('area_id')
             ->orderBy('nombre')
             ->get();

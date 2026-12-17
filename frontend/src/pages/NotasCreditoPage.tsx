@@ -10,7 +10,8 @@ import { Button } from '../components/ui/button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SelectField, TextareaField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
-import type { NotaCredito } from '../types';
+import type { NotaCredito, Pedido } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function NotasCreditoPage() {
   const queryClient = useQueryClient();
@@ -36,8 +37,8 @@ export function NotasCreditoPage() {
       toast.success('Nota de crédito creada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear nota de crédito');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear nota de crédito'));
     },
   });
 
@@ -48,8 +49,8 @@ export function NotasCreditoPage() {
       toast.success('Nota de crédito eliminada exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: ya fue enviada');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: ya fue enviada'));
       setDeleteTarget(null);
     },
   });
@@ -79,7 +80,7 @@ export function NotasCreditoPage() {
   };
 
   const notasCredito = data?.data ?? [];
-  const pedidos = pedidosData?.data ?? [];
+  const pedidos = (pedidosData?.data ?? []) as Pedido[];
 
   return (
     <div className="space-y-6">
@@ -149,7 +150,7 @@ export function NotasCreditoPage() {
               error={errors.pedido_id}
               required
               placeholder="Seleccionar pedido"
-              options={pedidos.map((p: any) => ({ value: String(p.id), label: `Pedido #${p.id} - ${p.nombre_cliente}` }))}
+              options={pedidos.map((p) => ({ value: String(p.id), label: `Pedido #${p.id} - ${p.nombre_cliente}` }))}
             />
             <SelectField
               label="Motivo"

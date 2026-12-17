@@ -22,14 +22,45 @@ export interface Area {
 export interface Mesa {
   id: number;
   area_id: number;
+  mesa_principal_id: number | null;
   nombre: string;
   asientos: number;
   estado: 'libre' | 'ocupada' | 'reservada';
+  unida_en?: string | null;
+  unida_por_id?: number | null;
   pos_x: number;
   pos_y: number;
   creado_en: string;
   actualizado_en: string;
   area?: Area;
+  principal?: Mesa | null;
+  unidas?: Mesa[];
+  nombre_grupo?: string;
+}
+
+export interface GrupoMesaInfo {
+  principal_id: number;
+  principal_nombre: string;
+  nombre: string;
+  es_principal: boolean;
+  mesas: Array<{
+    id: number;
+    nombre: string;
+    es_principal: boolean;
+  }>;
+}
+
+export interface MesaMapaPos {
+  mesa: Mesa;
+  estado: 'libre' | 'ocupada' | 'reservada';
+  total: number | null;
+  grupo: GrupoMesaInfo | null;
+}
+
+export interface UnirMesasResponse {
+  message: string;
+  mesa_principal: Mesa;
+  mesas_grupo: Mesa[];
 }
 
 export interface Categoria {
@@ -39,6 +70,18 @@ export interface Categoria {
   activo: boolean;
   creado_en: string;
   actualizado_en: string;
+}
+
+export interface Plato {
+  id: number;
+  categoria_id: number | null;
+  nombre: string;
+  precio_venta: number;
+  imagen: string | null;
+  activo: boolean;
+  creado_en: string;
+  actualizado_en: string;
+  categoria?: Categoria;
 }
 
 export interface Producto {
@@ -128,17 +171,129 @@ export interface Pedido {
   detalles?: PedidoDetalle[];
 }
 
+export type EstadoLinea =
+  | 'borrador'
+  | 'pendiente'
+  | 'en_cocina'
+  | 'preparado'
+  | 'servido';
+
 export interface PedidoDetalle {
   id: number;
   pedido_id: number;
-  producto_id: number;
+  plato_id: number;
   cantidad: number;
   precio: number;
   nota: string | null;
-  estado: 'pendiente' | 'en_cocina' | 'servido';
+  estado: EstadoLinea;
+  enviado_en?: string | null;
+  inicio_en?: string | null;
+  preparado_en?: string | null;
+  preparado_por_id?: number | null;
+  servido_en?: string | null;
+  servido_por_id?: number | null;
+  prioridad?: number;
   creado_en: string;
   actualizado_en: string;
-  producto?: Producto;
+  plato?: Plato;
+}
+
+// ============================================================================
+// TIPOS DEL MÓDULO COCINA (KDS)
+// ============================================================================
+
+export type OrigenCocina = 'mesa' | 'delivery' | 'mostrador';
+
+export interface CocinaPlato {
+  id: number;
+  nombre: string;
+}
+
+export interface CocinaLinea {
+  id: number;
+  plato: CocinaPlato | null;
+  cantidad: number;
+  nota: string | null;
+  estado: EstadoLinea;
+  prioridad: number;
+  enviado_en: string | null;
+  inicio_en: string | null;
+  preparado_en: string | null;
+  servido_en: string | null;
+  espera_segundos: number | null;
+  preparacion_segundos: number | null;
+  espera_entrega_segundos: number | null;
+}
+
+export interface CocinaPedido {
+  id: number;
+  origen: OrigenCocina;
+  mesa: {
+    id: number;
+    nombre: string;
+    nombre_grupo?: string;
+    area: string | null;
+    mesas?: Array<{ id: number; nombre: string; es_principal: boolean }>;
+  } | null;
+  usuario: {
+    id: number;
+    nombre: string;
+  } | null;
+  creado_en: string;
+  prioridad: number;
+  linea_mas_antigua_en: string | null;
+  detalles: CocinaLinea[];
+}
+
+export interface CocinaResumen {
+  pendientes: number;
+  en_cocina: number;
+  preparados: number;
+  tiempo_medio_preparacion_seg: number | null;
+}
+
+export interface CocinaConfiguracion {
+  refresco_segundos: number;
+  umbral_verde_min: number;
+  umbral_ambar_min: number;
+  alerta_preparado_min: number;
+}
+
+export interface CocinaMetaPaginacion {
+  current_page: number;
+  last_page: number;
+  per_page: number;
+  total: number;
+}
+
+export interface CocinaColaResponse {
+  servidor_en: string;
+  configuracion: CocinaConfiguracion;
+  resumen: CocinaResumen;
+  pedidos: CocinaPedido[];
+  meta: CocinaMetaPaginacion;
+}
+
+export interface CocinaTransicionResponse {
+  detalle: CocinaLinea;
+  resumen: CocinaResumen;
+}
+
+export interface CocinaLoteResponse {
+  actualizados: number;
+  omitidos: number;
+  resumen: CocinaResumen;
+}
+
+export interface EntregaLineaResponse {
+  detalle: CocinaLinea;
+  pedido_listo_para_cobro: boolean;
+}
+
+export interface EntregaPedidoResponse {
+  actualizados: number;
+  omitidos: number;
+  pedido_listo_para_cobro: boolean;
 }
 
 // ============================================================================
@@ -149,9 +304,18 @@ export interface PedidoPos extends Pedido {
   detalles: PedidoDetalle[];
 }
 
+/** Respuesta de GET /pos/mesa/{mesa}: estado completo de la mesa en el POS. */
+export interface PedidoMesaData {
+  mesa: Mesa;
+  mesa_principal: Mesa;
+  mesas_grupo: Mesa[];
+  pedido: PedidoPos | null;
+  detalles: PedidoDetalle[];
+}
+
 export interface CarritoLinea {
   detalle: PedidoDetalle;
-  producto: Producto;
+  plato: Plato;
   subtotal: number;
 }
 
@@ -175,6 +339,12 @@ export interface CobroRequest {
 export interface CobroResponse {
   pedido: Pedido;
   mensaje: string;
+}
+
+/** Respuesta de POST /pos/pedido/{pedido}/enviar. */
+export interface EnviarComandaResponse {
+  pedido: PedidoPos;
+  enviados: number;
 }
 
 export interface Caja {

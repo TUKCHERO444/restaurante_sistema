@@ -11,7 +11,8 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InputField, SelectField, TextareaField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { StatusBadge } from '../components/StatusBadge';
-import type { Reserva } from '../types';
+import type { Mesa, Reserva } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function ReservasPage() {
   const queryClient = useQueryClient();
@@ -45,8 +46,8 @@ export function ReservasPage() {
       toast.success('Reserva creada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear reserva');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear reserva'));
     },
   });
 
@@ -57,8 +58,8 @@ export function ReservasPage() {
       toast.success('Reserva actualizada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar reserva');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar reserva'));
     },
   });
 
@@ -69,8 +70,8 @@ export function ReservasPage() {
       toast.success('Reserva eliminada exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al eliminar reserva');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al eliminar reserva'));
       setDeleteTarget(null);
     },
   });
@@ -81,8 +82,8 @@ export function ReservasPage() {
       queryClient.invalidateQueries({ queryKey: ['reservas'] });
       toast.success('Reserva confirmada');
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al confirmar reserva');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al confirmar reserva'));
     },
   });
 
@@ -92,8 +93,8 @@ export function ReservasPage() {
       queryClient.invalidateQueries({ queryKey: ['reservas'] });
       toast.success('Reserva cancelada');
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al cancelar reserva');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al cancelar reserva'));
     },
   });
 
@@ -143,7 +144,7 @@ export function ReservasPage() {
   };
 
   const reservas = data?.data ?? [];
-  const mesas = mesasData?.data ?? [];
+  const mesas = (mesasData?.data ?? []) as Mesa[];
 
   return (
     <div className="space-y-6">
@@ -241,7 +242,7 @@ export function ReservasPage() {
                 value={form.mesa_id}
                 onValueChange={(v) => setForm({ ...form, mesa_id: v })}
                 placeholder="Seleccionar mesa"
-                options={mesas.map((m: any) => ({ value: String(m.id), label: m.nombre }))}
+                options={mesas.map((m) => ({ value: String(m.id), label: m.nombre }))}
               />
             </div>
             <TextareaField

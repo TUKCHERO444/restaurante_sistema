@@ -7,7 +7,7 @@ export const pedidosService = {
   create: (data: Partial<Pedido>) => api.post<Pedido>('/pedidos', data).then((r: any) => r.data),
   update: (id: number, data: Partial<Pedido>) => api.put<Pedido>(`/pedidos/${id}`, data).then((r: any) => r.data),
   delete: (id: number) => api.delete(`/pedidos/${id}`).then((r: any) => r.data),
-  addDetalle: (pedidoId: number, data: { producto_id: number; cantidad: number; nota?: string }) =>
+  addDetalle: (pedidoId: number, data: { plato_id: number; cantidad: number; nota?: string }) =>
     api.post<PedidoDetalle>(`/pedidos/${pedidoId}/detalles`, data).then((r: any) => r.data),
   updateDetalle: (pedidoId: number, detalleId: number, data: { cantidad: number }) =>
     api.put<PedidoDetalle>(`/pedidos/${pedidoId}/detalles/${detalleId}`, data).then((r: any) => r.data),

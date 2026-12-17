@@ -15,11 +15,22 @@ class MesaFactory extends Factory
     {
         return [
             'area_id' => Area::factory(),
-            'nombre' => 'M-' . fake()->unique()->numberBetween(1, 999),
+            'mesa_principal_id' => null,
+            'nombre' => 'M-'.fake()->unique()->numberBetween(1, 999),
             'asientos' => fake()->randomElement([2, 4, 4, 6, 8]),
             'estado' => fake()->randomElement(['libre', 'libre', 'libre', 'ocupada', 'reservada']),
             'pos_x' => fake()->numberBetween(0, 800),
             'pos_y' => fake()->numberBetween(0, 600),
         ];
+    }
+
+    public function unidaA(Mesa $principal): static
+    {
+        return $this->state(fn () => [
+            'area_id' => $principal->area_id,
+            'mesa_principal_id' => $principal->id,
+            'estado' => $principal->estado,
+            'unida_en' => now(),
+        ]);
     }
 }

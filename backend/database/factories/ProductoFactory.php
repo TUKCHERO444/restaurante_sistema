@@ -13,22 +13,20 @@ class ProductoFactory extends Factory
 
     public function definition(): array
     {
-        $vendible = fake()->boolean(80);
-
         return [
             'categoria_id' => Categoria::factory(),
             'nombre' => fake()->unique()->words(2, true),
-            'codigo' => 'P-' . fake()->unique()->numberBetween(1000, 99999),
-            'codigo_barras' => fake()->boolean(60) ? fake()->unique()->ean13() : null,
-            'precio' => fake()->randomFloat(2, 5, 120),
-            'precio_promocional' => fake()->boolean(20) ? fake()->randomFloat(2, 3, 80) : null,
+            'codigo' => 'I-'.fake()->unique()->numberBetween(1000, 99999),
+            'codigo_barras' => fake()->boolean(30) ? fake()->unique()->ean13() : null,
+            'precio' => 0,
+            'precio_promocional' => null,
             'costo' => fake()->randomFloat(2, 1, 40),
-            'stock' => $vendible && fake()->boolean(70) ? fake()->numberBetween(0, 100) : null,
-            'vendible' => $vendible,
+            'stock' => fake()->numberBetween(0, 200),
+            'vendible' => false,
             'imagen' => null,
-            'activo' => fake()->boolean(90),
-            'recomendado_chef' => fake()->boolean(15),
-            'nuevo' => fake()->boolean(15),
+            'activo' => true,
+            'recomendado_chef' => false,
+            'nuevo' => false,
         ];
     }
 }

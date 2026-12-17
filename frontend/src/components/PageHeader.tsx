@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 interface BreadcrumbItem {
   label: string;
@@ -22,9 +23,9 @@ export function PageHeader({ title, description, breadcrumbs, actions }: PageHea
               <span key={i} className="flex items-center gap-1">
                 {i > 0 && <ChevronRight className="h-3 w-3" />}
                 {item.href ? (
-                  <a href={item.href} className="hover:text-foreground">
+                  <Link to={item.href} className="hover:text-foreground">
                     {item.label}
-                  </a>
+                  </Link>
                 ) : (
                   <span className="text-foreground">{item.label}</span>
                 )}

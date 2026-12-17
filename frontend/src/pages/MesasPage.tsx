@@ -11,7 +11,8 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InputField, SelectField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import { StatusBadge } from '../components/StatusBadge';
-import type { Mesa } from '../types';
+import type { Area, Mesa } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function MesasPage() {
   const queryClient = useQueryClient();
@@ -38,8 +39,8 @@ export function MesasPage() {
       toast.success('Mesa creada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear mesa');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear mesa'));
     },
   });
 
@@ -50,8 +51,8 @@ export function MesasPage() {
       toast.success('Mesa actualizada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar mesa');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar mesa'));
     },
   });
 
@@ -62,8 +63,8 @@ export function MesasPage() {
       toast.success('Mesa eliminada exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: tiene pedidos o reservas asociadas');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: tiene pedidos o reservas asociadas'));
       setDeleteTarget(null);
     },
   });
@@ -106,7 +107,7 @@ export function MesasPage() {
   };
 
   const mesas = mesasData?.data ?? [];
-  const areas = areasData?.data ?? [];
+  const areas = (areasData?.data ?? []) as Area[];
 
   return (
     <div className="space-y-6">
@@ -163,7 +164,7 @@ export function MesasPage() {
               error={errors.area_id}
               required
               placeholder="Seleccionar área"
-              options={areas.map((a: any) => ({ value: String(a.id), label: a.nombre }))}
+              options={areas.map((a) => ({ value: String(a.id), label: a.nombre }))}
             />
             <InputField
               label="Nombre"

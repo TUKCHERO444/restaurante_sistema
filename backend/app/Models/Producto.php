@@ -51,33 +51,14 @@ class Producto extends ModeloBase
         return $this->hasMany(MovimientoInventario::class, 'producto_id');
     }
 
-    /** Insumos de la receta de este plato (producto → insumos). */
-    public function ingredientes()
-    {
-        return $this->belongsToMany(
-            Producto::class,
-            'producto_ingredientes',
-            'producto_id',
-            'ingrediente_id'
-        )->withPivot('cantidad');
-    }
-
     /** Platos que usan este producto como insumo. */
-    public function usadoEn()
+    public function platos()
     {
         return $this->belongsToMany(
-            Producto::class,
-            'producto_ingredientes',
-            'ingrediente_id',
-            'producto_id'
+            Plato::class,
+            'plato_ingredientes',
+            'producto_id',
+            'plato_id',
         )->withPivot('cantidad');
-    }
-
-    /** Costo de la receta: suma(costo insumo × cantidad). */
-    public function getCostoRecetaAttribute(): float
-    {
-        return (float) $this->ingredientes->sum(
-            fn (Producto $insumo) => (float) $insumo->costo * (float) $insumo->pivot->cantidad
-        );
     }
 }

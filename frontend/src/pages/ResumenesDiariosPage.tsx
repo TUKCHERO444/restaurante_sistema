@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InputField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import type { ResumenDiario } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function ResumenesDiariosPage() {
   const queryClient = useQueryClient();
@@ -30,8 +31,8 @@ export function ResumenesDiariosPage() {
       toast.success('Resumen diario creado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear resumen');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear resumen'));
     },
   });
 
@@ -42,8 +43,8 @@ export function ResumenesDiariosPage() {
       toast.success('Resumen diario eliminado exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: ya fue enviado');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: ya fue enviado'));
       setDeleteTarget(null);
     },
   });

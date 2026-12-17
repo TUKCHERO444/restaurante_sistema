@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Switch } from '../components/ui/switch';
 import { Label } from '../components/ui/label';
 import { Badge } from '../components/ui/badge';
-import type { Producto } from '../types';
+import type { Categoria, Producto } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function ProductosPage() {
   const queryClient = useQueryClient();
@@ -29,7 +30,6 @@ export function ProductosPage() {
     precio_promocional: '',
     costo: '',
     stock: '',
-    vendible: true,
     imagen: null as File | null,
     activo: true,
     recomendado_chef: false,
@@ -54,8 +54,8 @@ export function ProductosPage() {
       toast.success('Producto creado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear producto');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear producto'));
     },
   });
 
@@ -66,8 +66,8 @@ export function ProductosPage() {
       toast.success('Producto actualizado exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar producto');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar producto'));
     },
   });
 
@@ -78,8 +78,8 @@ export function ProductosPage() {
       toast.success('Producto eliminado exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: tiene pedidos asociados');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: tiene pedidos asociados'));
       setDeleteTarget(null);
     },
   });
@@ -90,8 +90,8 @@ export function ProductosPage() {
       queryClient.invalidateQueries({ queryKey: ['productos'] });
       toast.success('Estado actualizado');
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar estado');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar estado'));
     },
   });
 
@@ -100,7 +100,7 @@ export function ProductosPage() {
     setForm({
       categoria_id: '', nombre: '', codigo: '', codigo_barras: '',
       precio: '', precio_promocional: '', costo: '', stock: '',
-      vendible: true, imagen: null, activo: true, recomendado_chef: false, nuevo: false,
+      imagen: null, activo: true, recomendado_chef: false, nuevo: false,
     });
     setErrors({});
     setDialogOpen(true);
@@ -117,7 +117,6 @@ export function ProductosPage() {
       precio_promocional: producto.precio_promocional ? String(producto.precio_promocional) : '',
       costo: producto.costo ? String(producto.costo) : '',
       stock: producto.stock !== null ? String(producto.stock) : '',
-      vendible: producto.vendible,
       imagen: null,
       activo: producto.activo,
       recomendado_chef: producto.recomendado_chef,
@@ -133,7 +132,7 @@ export function ProductosPage() {
     setForm({
       categoria_id: '', nombre: '', codigo: '', codigo_barras: '',
       precio: '', precio_promocional: '', costo: '', stock: '',
-      vendible: true, imagen: null, activo: true, recomendado_chef: false, nuevo: false,
+      imagen: null, activo: true, recomendado_chef: false, nuevo: false,
     });
     setErrors({});
   };
@@ -156,10 +155,9 @@ export function ProductosPage() {
     formData.append('precio_promocional', form.precio_promocional || '');
     formData.append('costo', form.costo || '');
     formData.append('stock', form.stock || '');
-    formData.append('vendible', String(form.vendible));
-    formData.append('activo', String(form.activo));
-    formData.append('recomendado_chef', String(form.recomendado_chef));
-    formData.append('nuevo', String(form.nuevo));
+    formData.append('activo', form.activo ? '1' : '0');
+    formData.append('recomendado_chef', form.recomendado_chef ? '1' : '0');
+    formData.append('nuevo', form.nuevo ? '1' : '0');
     if (form.imagen) formData.append('imagen', form.imagen);
 
     if (editing) {
@@ -170,23 +168,23 @@ export function ProductosPage() {
   };
 
   const productos = data?.data ?? [];
-  const categorias = categoriasData?.data ?? [];
+  const categorias = (categoriasData?.data ?? []) as Categoria[];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Productos"
-        description="Catálogo de productos e insumos"
+        description="Catálogo de insumos y productos de inventario"
         breadcrumbs={[{ label: 'Inicio', href: '/' }, { label: 'Productos' }]}
-        actions={<Button onClick={openCreate}><Plus className="mr-2 h-4 w-4" />Nuevo producto</Button>}
+        actions={<Button onClick={openCreate}><Plus className="mr-2 h-4 w-4" />Nuevo insumo</Button>}
       />
 
       <DataTable
         data={productos}
         loading={isLoading}
         searchKeys={['nombre', 'codigo', 'codigo_barras']}
-        emptyMessage="No hay productos registrados"
-        emptyAction={<Button onClick={openCreate}><Plus className="mr-2 h-4 w-4" />Crear producto</Button>}
+        emptyMessage="No hay insumos registrados"
+        emptyAction={<Button onClick={openCreate}><Plus className="mr-2 h-4 w-4" />Crear insumo</Button>}
         columns={[
           { key: 'id', header: 'ID', className: 'w-16' },
           { key: 'nombre', header: 'Nombre', sortable: true },
@@ -247,7 +245,7 @@ export function ProductosPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Editar producto' : 'Nuevo producto'}</DialogTitle>
+            <DialogTitle>{editing ? 'Editar insumo' : 'Nuevo insumo'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
@@ -257,7 +255,7 @@ export function ProductosPage() {
                 onValueChange={(v) => setForm({ ...form, categoria_id: v })}
                 error={errors.categoria_id}
                 required
-                options={categorias.map((c: any) => ({ value: String(c.id), label: c.nombre }))}
+                options={categorias.map((c) => ({ value: String(c.id), label: c.nombre }))}
               />
               <InputField
                 label="Nombre"
@@ -280,14 +278,10 @@ export function ProductosPage() {
               <InputField label="Stock (vacío = ilimitado)" type="number" min="0" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
               <div className="space-y-2">
                 <Label>Imagen</Label>
-                <input type="file" accept="image/*" onChange={(e) => setForm({ ...form, imagen: e.target.files?.[0] ?? null })} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" />
+                <input type="file" accept="image/jpeg,image/png" onChange={(e) => setForm({ ...form, imagen: e.target.files?.[0] ?? null })} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" />
               </div>
             </div>
             <div className="flex flex-wrap gap-4">
-              <div className="flex items-center gap-2">
-                <Switch checked={form.vendible} onCheckedChange={(v: boolean) => setForm({ ...form, vendible: v })} />
-                <Label>Vendible</Label>
-              </div>
               <div className="flex items-center gap-2">
                 <Switch checked={form.activo} onCheckedChange={(v: boolean) => setForm({ ...form, activo: v })} />
                 <Label>Activo</Label>
@@ -314,8 +308,8 @@ export function ProductosPage() {
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
-        title="Eliminar producto"
-        description={`¿Está seguro de eliminar el producto "${deleteTarget?.nombre}"? Esta acción no se puede deshacer.`}
+        title="Eliminar insumo"
+        description={`¿Está seguro de eliminar el insumo "${deleteTarget?.nombre}"? Esta acción no se puede deshacer.`}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
         loading={deleteMutation.isPending}
       />

@@ -3,14 +3,16 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { SidebarHeader } from '@/components/SidebarHeader';
-import { LayoutDashboard, Users, UtensilsCrossed, Tag, Package, UserCheck, Calendar, ShoppingCart, DollarSign, TrendingUp, Truck, ClipboardList, Settings, FileText, CreditCard, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, Users, UtensilsCrossed, ChefHat, Tag, Package, UserCheck, Calendar, ShoppingCart, DollarSign, TrendingUp, Truck, ClipboardList, Settings, FileText, CreditCard, BarChart3 } from 'lucide-react';
 import { MODULOS, type Modulo } from '@/config/navigation';
+import { useAuth } from '@/hooks/useAuth';
 
 const ICONOS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/admin': LayoutDashboard,
   '/admin/usuarios': Users,
   '/admin/mesas': UtensilsCrossed,
   '/admin/categorias': Tag,
+  '/admin/platos': ChefHat,
   '/admin/productos': Package,
   '/admin/clientes': UserCheck,
   '/admin/reservas': Calendar,
@@ -19,6 +21,7 @@ const ICONOS: Record<string, React.ComponentType<{ className?: string }>> = {
   '/admin/gastos': TrendingUp,
   '/admin/repartidores': Truck,
   '/admin/repartos': ClipboardList,
+  '/admin/cocina': ChefHat,
   '/admin/movimientos': ClipboardList,
   '/admin/configuraciones': Settings,
   '/admin/series': FileText,
@@ -51,7 +54,11 @@ export function Sidebar({
   onCerrarMovil,
 }: SidebarProps) {
   const esMovil = useMediaQuery('(max-width: 767px)');
+  const { usuario } = useAuth();
   const fueraDePantalla = esMovil && !sidebarMovilAbierto;
+  const modulos = MODULOS.filter(
+    (modulo) => !modulo.roles || (usuario && modulo.roles.includes(usuario.rol)),
+  );
 
   return (
     <aside
@@ -70,7 +77,7 @@ export function Sidebar({
       {/* Navegación */}
       <nav className="flex-1 overflow-y-auto p-2" aria-label="Módulos">
         <ul className="flex flex-col gap-1">
-          {MODULOS.map((item: Modulo) => (
+          {modulos.map((item: Modulo) => (
             <li key={item.ruta}>
               <NavLink
                 to={item.ruta}

@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { InputField } from '../components/FormField';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '../components/ui/dialog';
 import type { Area } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function AreasPage() {
   const queryClient = useQueryClient();
@@ -31,8 +32,8 @@ export function AreasPage() {
       toast.success('Área creada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear área');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear área'));
     },
   });
 
@@ -43,8 +44,8 @@ export function AreasPage() {
       toast.success('Área actualizada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar área');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar área'));
     },
   });
 
@@ -55,8 +56,8 @@ export function AreasPage() {
       toast.success('Área eliminada exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'No se puede eliminar: tiene mesas asociadas');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'No se puede eliminar: tiene mesas asociadas'));
       setDeleteTarget(null);
     },
   });

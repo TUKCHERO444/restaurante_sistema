@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Switch } from '../components/ui/switch';
 import { Label } from '../components/ui/label';
 import type { SerieDocumento } from '../types';
+import { mensajeError } from '../lib/errors';
 
 export function SeriesDocumentosPage() {
   const queryClient = useQueryClient();
@@ -39,8 +40,8 @@ export function SeriesDocumentosPage() {
       toast.success('Serie creada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al crear serie');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al crear serie'));
     },
   });
 
@@ -51,8 +52,8 @@ export function SeriesDocumentosPage() {
       toast.success('Serie actualizada exitosamente');
       closeDialog();
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al actualizar serie');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al actualizar serie'));
     },
   });
 
@@ -63,8 +64,8 @@ export function SeriesDocumentosPage() {
       toast.success('Serie eliminada exitosamente');
       setDeleteTarget(null);
     },
-    onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Error al eliminar serie');
+    onError: (error) => {
+      toast.error(mensajeError(error, 'Error al eliminar serie'));
       setDeleteTarget(null);
     },
   });

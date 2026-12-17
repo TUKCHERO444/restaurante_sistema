@@ -1,12 +1,20 @@
 import { cn } from '@/lib/utils';
-import { Monitor, Clock } from 'lucide-react';
+import { formatSoles } from '@/lib/money';
+import { Link2, Monitor, Clock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import type { GrupoMesaInfo } from '@/types';
 
 interface MesaPosCardProps {
   mesa: { id: number; nombre: string; pos_x: number; pos_y: number; area?: { nombre: string } };
   estado: 'libre' | 'ocupada' | 'reservada';
-  total?: number;
+  total?: number | null;
+  grupo?: GrupoMesaInfo | null;
   onClic: () => void;
+  /**
+   * `canvas`: posición absoluta según pos_x/pos_y (vista por área).
+   * `grid`: tarjeta fija para la cuadrícula ordenada de la pestaña "Todas".
+   */
+  layout?: 'canvas' | 'grid';
 }
 
 const ESTADOS = {
@@ -38,26 +46,42 @@ const ESTADOS = {
  * Tarjeta de mesa en el mapa POS.
  * Color de borde según estado: verde (libre), rojo (consumo), amarillo (reserva).
  */
-export function MesaPosCard({ mesa, estado, total, onClic }: MesaPosCardProps) {
+export function MesaPosCard({
+  mesa,
+  estado,
+  total,
+  grupo,
+  onClic,
+  layout = 'canvas',
+}: MesaPosCardProps) {
   const config = ESTADOS[estado];
+  const enCuadricula = layout === 'grid';
+  const enGrupo = Boolean(grupo && grupo.mesas.length > 1);
 
   return (
     <button
       type="button"
       onClick={onClic}
-      aria-label={`Mesa ${mesa.nombre} — estado ${config.badge}`}
+      aria-label={`Mesa ${mesa.nombre} — estado ${config.badge}${
+        enGrupo ? ` — grupo ${grupo?.nombre}` : ''
+      }`}
       className={cn(
-        'absolute flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 p-2 text-center transition-shadow',
+        'flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 p-2 text-center transition-shadow',
+        !enCuadricula && 'absolute',
         'hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         config.borde,
         config.fondo,
       )}
-      style={{
-        left: mesa.pos_x,
-        top: mesa.pos_y,
-        width: 110,
-        height: 110,
-      }}
+      style={
+        enCuadricula
+          ? { width: 110, height: 110 }
+          : {
+              left: mesa.pos_x,
+              top: mesa.pos_y,
+              width: 110,
+              height: 110,
+            }
+      }
     >
       <Monitor className={cn('size-6', config.icono)} aria-hidden />
       <span className="mt-1 text-xs font-semibold text-card-foreground">
@@ -66,9 +90,19 @@ export function MesaPosCard({ mesa, estado, total, onClic }: MesaPosCardProps) {
       <Badge variant={config.badgeVariant} className="mt-1 text-[10px]">
         {config.badge}
       </Badge>
-      {estado === 'ocupada' && total !== undefined && (
+      {enGrupo && (
+        <Badge
+          variant="info"
+          className="mt-1 max-w-full truncate px-1.5 text-[9px]"
+          title={grupo?.nombre}
+        >
+          <Link2 className="size-2.5" aria-hidden />
+          {grupo?.es_principal ? `GRUPO ${grupo.mesas.length}` : 'UNIDA'}
+        </Badge>
+      )}
+      {estado === 'ocupada' && total != null && (
         <span className="mt-0.5 text-[10px] font-medium text-muted-foreground">
-          S/ {total.toFixed(2)}
+          {formatSoles(total)}
         </span>
       )}
       {estado === 'reservada' && (
